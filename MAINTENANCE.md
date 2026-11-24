@@ -15,7 +15,7 @@
 | 事件状态、重复发现与对外上报 | [backend/services.py](backend/services.py)、[backend/main.py](backend/main.py) | 人工上报、事件审核处置、事件上报管理 |
 | 清理历史、储存文件与保留策略 | [backend/history.py](backend/history.py)、[backend/storage.py](backend/storage.py)、[backend/storage_items.py](backend/storage_items.py) | 历史数据检索、系统设置中的存储管理 |
 | 认证、权限和加密 | [backend/security.py](backend/security.py)、[backend/main.py](backend/main.py) | `/api/session`、账号管理、非管理员访问测试 |
-| Debian 部署、Windows 启停 | [deploy/](deploy/)、[scripts/](scripts/)、[DEPLOY-DEBIAN13.md](DEPLOY-DEBIAN13.md) | 服务健康检查与实际浏览器 |
+| Linux 部署、Windows 启停 | [deploy/](deploy/)、[scripts/](scripts/)、[Linux 部署](DEPLOY-LINUX.md) | 服务健康检查与实际浏览器 |
 
 正式入口由 FastAPI 服务 HTML，设置 `window.URBAN_LOCAL` 后加载实际 API。工作台从 `/api/bootstrap` 读取配置、设备、事件和用户权限。`dist/` 是直接维护和发布的前端目录。调整已有 JS 或 CSS 后，更新 [dist/index.html](dist/index.html) 对应的版本参数，刷新实际业务页面验证。静态演示可用于测试页面外观，带数据的操作以 FastAPI 入口验收。
 
@@ -63,11 +63,11 @@ $env:URBAN_DATA_DIR = Join-Path ([IO.Path]::GetTempPath()) ('urban-dev-' + [guid
 ## 从源码打包
 
 ```powershell
-.venv/Scripts/python.exe scripts/package-release.py --target debian13 --output-dir releases
-.venv/Scripts/python.exe scripts/package-release.py --target windows --output-dir releases
+.venv/Scripts/python.exe scripts/package-release.py --target linux --output-dir releases
+.venv/Scripts/python.exe scripts/package-release.py --target windows --mediamtx-dir runtime/mediamtx --output-dir releases
 ```
 
-安装包使用独立文件清单和 SHA-256。需要 MediaMTX 一体包时，加上 `--mediamtx-dir runtime/mediamtx`，准备相应平台的二进制和许可证。Windows 包需 `windows_amd64/`，Debian 包需 `linux_amd64/` 与 `linux_arm64/`。源代码提交包含 MediaMTX 接入逻辑和部署模板。运行二进制通过发行包分发。
+安装包使用独立文件清单和 SHA-256。需要 MediaMTX 一体包时，加上 `--mediamtx-dir runtime/mediamtx`，准备相应平台的二进制和许可证。Windows 包需 `windows_amd64/`，Linux 一体包需 `linux_amd64/` 与 `linux_arm64/`。源代码提交包含 MediaMTX 接入逻辑和部署模板。运行二进制通过发行包分发。
 
-日后从 GitHub 克隆本项目，在新分支修改、验证并提交。发布前检查 `git diff --cached --name-status`。运行数据库、加密密钥、用户媒体、日志、截图、测试数据和测试账号材料应保存在版本控制外。程序更新与数据库恢复按 [Debian 13 部署说明](DEPLOY-DEBIAN13.md) 操作。
+日后从 GitHub 克隆本项目，在新分支修改、验证并提交。发布前检查 `git diff --cached --name-status`。运行数据库、加密密钥、用户媒体、日志、截图、测试数据和测试账号材料应保存在版本控制外。程序更新与数据库恢复按 [Linux 部署说明](DEPLOY-LINUX.md) 操作。
 

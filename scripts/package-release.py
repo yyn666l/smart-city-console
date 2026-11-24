@@ -11,7 +11,7 @@ from pathlib import Path
 
 def source_files(root):
     root_names = (
-        'README.md', 'MAINTENANCE.md', 'DEPLOY-DEBIAN13.md', 'ACCEPTANCE.md', 'requirements.txt',
+        'README.md', 'MAINTENANCE.md', 'DEPLOY-LINUX.md', 'DEPLOY-DEBIAN13.md', 'ACCEPTANCE.md', 'requirements.txt',
         'requirements-ai.txt', 'requirements-lock.txt', 'package.json', 'start.mjs',
         'server.mjs', 'Start-CityConsole.cmd', '.gitignore', '.gitattributes',
     )
@@ -59,9 +59,11 @@ def write_archive(destination, payload, timestamp):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output-dir', type=Path, required=True)
-    parser.add_argument('--target', choices=('debian13', 'windows'), default='debian13')
+    parser.add_argument('--target', choices=('linux', 'windows', 'debian13'), default='linux', help='debian13 is a compatibility alias for linux')
     parser.add_argument('--mediamtx-dir', type=Path)
     args = parser.parse_args()
+    if args.target == 'debian13':
+        args.target = 'linux'
     if args.target == 'windows' and not args.mediamtx_dir:
         parser.error('Windows 一体包需要 --mediamtx-dir')
     root = Path(__file__).resolve().parents[1]
@@ -92,7 +94,7 @@ def main():
     timestamp = datetime.now(timezone(timedelta(hours=8)))
     payload['release-info.json'] = json.dumps({
         'version': version,
-        'target': 'Windows x64' if args.target == 'windows' else 'Debian 13',
+        'target': 'Windows x64' if args.target == 'windows' else 'Linux',
         'createdAt': timestamp.isoformat(),
         'files': len(hashes),
         'mediaMtxIncluded': bool(args.mediamtx_dir),

@@ -2,11 +2,14 @@
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$ROOT"
-PYTHON="${PYTHON:-python3}"
-"$PYTHON" -c 'import sys; assert sys.version_info[:2] == (3,13), "Use Python 3.13 (Debian 13 default)"'
 if [[ ! -x .venv/bin/python ]]; then
+  if [[ -z "${PYTHON:-}" ]]; then
+    PYTHON="$(command -v python3.13 || command -v python3)"
+  fi
+  "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 13) else "需要 Python 3.13")'
   "$PYTHON" -m venv .venv
 fi
+.venv/bin/python -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 13) else "项目虚拟环境需要 Python 3.13")'
 if [[ -d vendor/wheels ]]; then
   .venv/bin/python -m pip install --disable-pip-version-check --no-index --find-links vendor/wheels -r requirements-lock.txt
 else

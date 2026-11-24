@@ -1,8 +1,8 @@
 # 智慧城管平台
 
-支持 Debian 13 服务器和 Windows 本机运行的前后端项目。FastAPI、SQLAlchemy/SQLite、FFmpeg、HLS.js、Leaflet 和 HTML/JavaScript 业务工作台，基础页面、播放器和 Leaflet 随源码提供。高德、百度底图与云端视觉需要相应网络服务。当前版本 3.2.0。
+支持 Linux 服务器和 Windows 本机运行的前后端项目。FastAPI、SQLAlchemy/SQLite、FFmpeg、HLS.js、Leaflet 和 HTML/JavaScript 业务工作台，基础页面、播放器和 Leaflet 随源码提供。高德、百度底图与云端视觉需要相应网络服务。当前版本 3.2.0。
 
-服务器安装、systemd、Nginx、HTTPS 和数据迁移见 [DEPLOY-DEBIAN13.md](DEPLOY-DEBIAN13.md)。服务器运行不依赖 Node.js；安装命令为 `sudo bash scripts/install-debian.sh`，默认访问 `http://服务器IP:8080`。
+服务器安装、systemd、Nginx、HTTPS 和数据迁移见 [Linux 服务器部署](DEPLOY-LINUX.md)。服务器运行不依赖 Node.js。安装命令为 `sudo bash scripts/install-linux.sh`，默认访问 `http://服务器IP:8080`。
 
 ## 主要页面
 
