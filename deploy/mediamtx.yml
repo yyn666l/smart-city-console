@@ -1,0 +1,28 @@
+logLevel: info
+authInternalUsers:
+  - user: any
+    ips: ["127.0.0.1", "__PUBLISH_CIDR__"]
+    permissions:
+      - action: publish
+  - user: any
+    ips: ["127.0.0.1"]
+    permissions:
+      - action: api
+      - action: read
+api: yes
+apiAddress: 127.0.0.1:9997
+rtsp: yes
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+rtmp: yes
+rtmpAddress: 0.0.0.0:1935
+srt: yes
+srtAddress: 0.0.0.0:8890
+hls: no
+webrtc: no
+moq: no
+pathDefaults:
+  overridePublisher: false
+paths:
+  patrol-01:
+  all_others:

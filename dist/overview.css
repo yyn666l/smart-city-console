@@ -1,0 +1,75 @@
+.overview-section-heading,
+.overview-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.overview-section-heading {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.overview-section-heading h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.5rem, 2.5vw, 2.2rem);
+  font-weight: 650;
+  letter-spacing: -.035em;
+}
+.overview-section-actions time {
+  color: var(--muted);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+.overview-metrics .stat {
+  border-radius: 13px;
+  box-shadow: none;
+}
+.overview-metrics .stat-value {
+  color: var(--text);
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.overview-metrics .stat-top,
+.overview-metrics .stat-foot { color: var(--muted); }
+.overview-metrics .stat-symbol {
+  color: var(--theme-accent);
+  background: var(--theme-accent-soft);
+}
+.overview-workspace .quick-action {
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+.overview-workspace .quick-action:hover {
+  background: var(--theme-accent-soft);
+  border-color: var(--theme-focus);
+  color: var(--theme-accent);
+}
+.overview-device-summary { margin-bottom: 18px; }
+.overview-device-sections { display: grid; gap: 8px; padding: 12px 15px; }
+.overview-device-sections .overview-device-section {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+}
+.overview-device-section strong,
+.overview-device-section small { display: block; }
+.overview-device-section small { margin-top: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.overview-device-section .icon { flex-shrink: 0; }
+.modal-backdrop { animation: work-scrim-in 160ms ease-out; }
+.modal-backdrop .modal { animation: work-dialog-in 200ms cubic-bezier(.22,.68,.25,1); }
+@keyframes work-scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes work-dialog-in { from { transform: translateY(7px); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal-backdrop .modal { animation: none; }
+  .overview-workspace .quick-action { transition: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-changing :is(body, .productbar, .sidebar, .topbar, .panel, .stat, .login-card) {
+    transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease;
+  }
+}

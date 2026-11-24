@@ -1,0 +1,27 @@
+[Unit]
+Description=Smart City Console
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=smartcity
+Group=smartcity
+WorkingDirectory=/opt/smart-city-console
+EnvironmentFile=/etc/smart-city-console.env
+ExecStart=/opt/smart-city-console/.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 4173 --proxy-headers --forwarded-allow-ips 127.0.0.1 --log-level warning
+Restart=on-failure
+RestartSec=3
+KillMode=control-group
+TimeoutStopSec=45
+UMask=0077
+StateDirectory=smart-city-console
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/smart-city-console
+
+[Install]
+WantedBy=multi-user.target

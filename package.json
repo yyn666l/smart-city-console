@@ -1,0 +1,1 @@
+{"name":"smart-city-console","private":true,"version":"3.2.0","description":"智慧城管平台","scripts":{"dev":"node start.mjs","start":"node start.mjs","preview":"node server.mjs","check":"node --check dist/app.js && node --check dist/workbench.js && node --check dist/api.js && node --check dist/maps.js && node --check dist/theme.js","test":".venv/Scripts/python.exe -m pytest tests -q"}}

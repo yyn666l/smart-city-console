@@ -1,0 +1,20 @@
+[Unit]
+Description=Smart City Console MediaMTX
+After=network.target
+
+[Service]
+Type=simple
+User=smartcity
+Group=smartcity
+WorkingDirectory=/var/lib/smart-city-mediamtx
+ExecStart=/opt/smart-city-console/runtime/mediamtx/mediamtx /etc/smart-city-mediamtx.yml
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+StateDirectory=smart-city-mediamtx
+StateDirectoryMode=0700
+InaccessiblePaths=-/var/lib/smart-city-console
