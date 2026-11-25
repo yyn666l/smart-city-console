@@ -2,7 +2,8 @@ ELECTRIC_PATROL = '电动车巡查'
 LEGACY_PATROL = '手机巡查'
 
 SECTIONS = (
-    {'id': 'stationary-vehicle', 'label': '固定摄像头与车载采集', 'types': ['固定摄像头', '车载采集']},
+    {'id': 'fixed-camera', 'label': '固定摄像头', 'types': ['固定摄像头']},
+    {'id': 'vehicle-collection', 'label': '车载采集', 'types': ['车载采集']},
     {'id': 'electric-patrol', 'label': ELECTRIC_PATROL, 'types': [ELECTRIC_PATROL]},
 )
 
