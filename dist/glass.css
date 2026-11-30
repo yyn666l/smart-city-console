@@ -54,42 +54,28 @@
 .glass-filter-definitions { position: absolute; pointer-events: none; }
 
 :root[data-theme][data-liquid-glass] {
-  --glass-surface: color-mix(in srgb, var(--panel) 82%, transparent);
-  --glass-bright-edge: color-mix(in srgb, white 48%, var(--line));
-  --glass-reflection: color-mix(in srgb, white 35%, transparent);
-  --glass-shadow: color-mix(in srgb, var(--theme-accent) 13%, transparent);
+  --glass-button-surface: color-mix(in srgb, var(--panel) 76%, transparent);
+  --glass-button-shine: color-mix(in srgb, white 52%, transparent);
+  --glass-button-edge: color-mix(in srgb, white 56%, var(--line));
+  --glass-button-shadow: color-mix(in srgb, var(--text) 12%, transparent);
 }
 :root[data-theme="dark"][data-liquid-glass] {
-  --glass-bright-edge: color-mix(in srgb, white 19%, var(--line));
-  --glass-reflection: color-mix(in srgb, white 9%, transparent);
+  --glass-button-shine: color-mix(in srgb, white 14%, transparent);
+  --glass-button-edge: color-mix(in srgb, white 23%, var(--line));
 }
-:root[data-theme][data-liquid-glass] body {
-  background-image:
-    radial-gradient(ellipse at 16% 8%, var(--theme-accent-soft), transparent 48%),
-    radial-gradient(ellipse at 92% 38%, var(--glass-shadow), transparent 55%);
+:root[data-theme][data-liquid-glass] :is(.button, .icon-button, .segment):not(.overview-device-section, :disabled, [aria-disabled="true"]) {
+  background-image: radial-gradient(ellipse 110% 90% at 15% 0%, var(--glass-button-shine), transparent 74%);
+  box-shadow: inset 0 1px 0 var(--glass-button-edge), inset 0 -1px 0 var(--glass-button-shadow);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  backdrop-filter: blur(8px) saturate(135%);
 }
-:root[data-theme][data-liquid-glass] :is(.productbar, .sidebar, .topbar, .overview-metrics .stat, .overview-device-summary, .theme-panel) {
-  background: linear-gradient(145deg, var(--glass-reflection), transparent 42%), var(--glass-surface);
-  border-color: var(--glass-bright-edge);
-  box-shadow: inset 0 1px 0 var(--glass-reflection), 0 8px 26px var(--glass-shadow);
-  -webkit-backdrop-filter: blur(14px) saturate(145%);
-  backdrop-filter: blur(14px) saturate(145%);
+:root[data-theme][data-liquid-glass] :is(.button:not(.primary, .danger), .icon-button, .segment:not(.active)):not(.overview-device-section, :disabled, [aria-disabled="true"], :hover) {
+  background-color: var(--glass-button-surface);
 }
-@supports (backdrop-filter: url("#urban-glass-refraction") blur(10px)) {
-  :root[data-theme][data-liquid-glass] :is(.productbar, .topbar, .overview-device-summary) {
-    backdrop-filter: url("#urban-glass-refraction") blur(10px) saturate(145%);
+@supports (backdrop-filter: url("#urban-glass-refraction") blur(8px)) {
+  :root[data-theme][data-liquid-glass] :is(.button, .icon-button, .segment):not(.overview-device-section, :disabled, [aria-disabled="true"]) {
+    backdrop-filter: url("#urban-glass-refraction") blur(8px) saturate(135%);
   }
-}
-:root[data-theme][data-liquid-glass] .overview-device-summary { position: relative; }
-:root[data-theme][data-liquid-glass] :is(.productbar, .overview-device-summary)::after {
-  content: "";
-  position: absolute;
-  inset: 1px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(ellipse 86% 45% at 13% 0%, var(--glass-reflection), transparent 70%);
-  filter: url("#urban-glass-refraction");
-  clip-path: inset(0 round 12px);
 }
 @media (forced-colors: active) {
   .appearance-glass > input { position: static; opacity: 1; }
