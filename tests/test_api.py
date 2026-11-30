@@ -286,13 +286,18 @@ def test_pdf_excel_exports(client):
 def test_themes_are_saved_per_account(client):
     assert client.put('/api/preferences', json={'theme': 'dark'}).status_code == 200
     assert client.get('/api/preferences').json()['theme'] == 'dark'
-    assert client.get('/api/bootstrap').json()['preferences']['theme'] == 'dark'
+    assert client.get('/api/bootstrap').json()['preferences'] == {'theme': 'dark', 'liquidGlass': False}
+    assert client.put('/api/preferences', json={'liquidGlass': 'true'}).status_code == 422
+    assert client.put('/api/preferences', json={'liquidGlass': True}).json() == {'theme': 'dark', 'liquidGlass': True}
+    assert client.get('/api/bootstrap').json()['preferences']['liquidGlass'] is True
     assert client.put('/api/preferences', json={'theme': 'not-a-theme'}).status_code == 422
     with TestClient(app) as viewer:
         assert viewer.post('/api/login', json={'username': 'viewer', 'password': 'Readonly!12345'}).status_code == 200
         assert viewer.get('/api/preferences').json()['theme'] == 'light'
         assert viewer.put('/api/preferences', json={'theme': 'teal'}).status_code == 200
-        assert viewer.get('/api/preferences').json()['theme'] == 'teal'
+        assert viewer.get('/api/preferences').json() == {'theme': 'teal', 'liquidGlass': False}
+    assert client.put('/api/preferences', json={'theme': 'light'}).json() == {'theme': 'light', 'liquidGlass': True}
+    assert client.put('/api/preferences', json={'theme': 'dark', 'liquidGlass': False}).json() == {'theme': 'dark', 'liquidGlass': False}
     assert client.get('/api/preferences').json()['theme'] == 'dark'
 
 

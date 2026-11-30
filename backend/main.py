@@ -204,28 +204,45 @@ def whoami(user=READ):
     return user_dict(user)
 
 
+def public_preferences(data):
+    return {'theme': data.get('theme', 'light'), 'liquidGlass': data.get('liquidGlass') is True}
+
+
 @app.get('/api/preferences')
 def preferences(user=READ):
     with Session() as db:
         row = db.get(Setting, 'preferences:' + user.id)
-        return {'theme': (row.value if row else {}).get('theme', 'light')}
+        return public_preferences(row.value if row else {})
 
 
 @app.put('/api/preferences')
 def save_preferences(body: dict, user=READ):
-    theme = text(body, 'theme', 1, 20)
-    if theme not in ('light', 'dark', 'teal', 'system'):
-        raise HTTPException(422, '主题无效')
+    changes = {}
+    if 'theme' in body:
+        theme = text(body, 'theme', 1, 20)
+        if theme not in ('light', 'dark', 'teal', 'system'):
+            raise HTTPException(422, '主题无效')
+        changes['theme'] = theme
+    if 'liquidGlass' in body:
+        if type(body['liquidGlass']) is not bool:
+            raise HTTPException(422, '液态玻璃开关必须为布尔值')
+        changes['liquidGlass'] = body['liquidGlass']
+    if not changes:
+        raise HTTPException(422, '请提供需要修改的外观设置')
     with Session.begin() as db:
+        begin_sqlite_write(db)
+        if db.get_bind().dialect.name != 'sqlite':
+            db.execute(select(User.id).where(User.id == user.id).with_for_update()).scalar_one()
         key = 'preferences:' + user.id
         row = db.get(Setting, key)
+        value = {**(row.value if row else {}), **changes}
         if row:
-            row.value = {**row.value, 'theme': theme}
+            row.value = value
         else:
-            db.add(Setting(key=key, value={'theme': theme}))
-        audit(db, user, '切换界面主题', theme)
-    return {'theme': theme}
-
+            db.add(Setting(key=key, value=value))
+        if 'theme' in changes:
+            audit(db, user, '切换界面主题', changes['theme'])
+    return public_preferences(value)
 
 @app.post('/api/logout')
 def logout(request: Request, response: Response, user=READ):
@@ -310,7 +327,7 @@ def bootstrap(user=READ):
         settings['token'] = ''
         pref = db.get(Setting, 'preferences:' + user.id)
         return {'version': 3, 'events': events, 'history_cleanup': user.role == 'admin', 'event_kinds': services.event_kinds(db), 'devices': devices, 'device_sections': device_types.SECTIONS, 'rules': config(db, 'rules'), 'ai': config(db, 'ai'), 'settings': config(db, 'settings'), 'reporting': settings,
-                'cloud_ai': cloud.public_config(config(db, 'cloud_ai')) if user.role == 'admin' else {}, 'preferences': {'theme': (pref.value if pref else {}).get('theme', 'light')},
+                'cloud_ai': cloud.public_config(config(db, 'cloud_ai')) if user.role == 'admin' else {}, 'preferences': public_preferences(pref.value if pref else {}),
                 'audit': [{'time': beijing(a.created_at).strftime('%Y-%m-%d %H:%M:%S'), 'action': a.action, 'target': a.target, 'actor': a.actor} for a in logs],
                 'deliveries': [{'id': d.id, 'event_id': d.event_id, 'state': d.state, 'attempts': d.attempts, 'error': d.last_error} for d in deliveries], 'map': maps.public(config(db, 'map')), 'user': user_dict(user), 'today': beijing().strftime('%Y-%m-%d')}
 
