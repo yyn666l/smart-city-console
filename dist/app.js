@@ -103,7 +103,34 @@ function eventRowActions(event){
   const detail=`<button type="button" class="text-button" data-action="detail" data-id="${id}">${label} ${icon('right')}</button>`;
   return page==='events'?detail+' '+eventDeleteButton(event,true):detail;
 }
-function eventsTable(){const all=filteredEvents();const paginationHTML=pagination(all.length);const rows=all.slice((tablePage-1)*8,tablePage*8);return `<div class="table-wrap"><table><thead><tr><th>事件编号 / 发现时间</th><th>事件类型</th><th>发生位置</th><th>采集设备</th><th>AI 置信度</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows.map(e=>`<tr><td><span class="mono">${e.id}</span><div style="margin-top:6px;color:#718aa4;font-size:10px">${e.date||'2026-10-28'} ${e.time}</div></td><td><div class="event-type"><img src="${eventImage(e)}" alt="事件证据缩略图"><span>${esc(e.type)}${e.priority==='高'?'<br>'+tag('优先','red'):''}</span></div></td><td>${esc(e.location)}<div class="subtle" style="margin-top:6px;font-size:10px">${e.district} · ${esc(e.department||'尚未派单')}</div></td><td class="mono">${e.device}</td><td class="mono" style="color:#79cbbb">${e.confidence}.0%</td><td>${tag(e.status)}</td><td>${eventRowActions(e)}</td></tr>`).join('')||'<tr><td colspan="7"><div class="empty">没有符合条件的事件，可重置筛选后重试。</div></td></tr>'}</tbody></table></div>${paginationHTML}`;}
+function pagedEventRows(items,size=8){
+  const controls=pagination(items.length,size);
+  const start=(tablePage-1)*size;
+  return {rows:items.slice(start,start+size),controls};
+}
+function changeTablePage(delta){
+  tablePage=Math.max(1,tablePage+delta);
+  if(page==='devices')$('#device-list').innerHTML=deviceList();
+  else if($('#event-table'))$('#event-table').innerHTML=eventsTable();
+  else render();
+}
+function eventCellText(value){
+  const text=esc(value);
+  return `<span class="event-cell-text" title="${text}">${text}</span>`;
+}
+function eventsTable(){
+  const {rows,controls}=pagedEventRows(filteredEvents());
+  return `<div class="table-wrap event-table-wrap" role="region" aria-label="事件列表" tabindex="0"><table class="event-table">
+    <thead><tr><th>事件编号 / 发现时间</th><th>事件类型</th><th>发生位置</th><th>采集设备</th><th>AI 置信度</th><th>状态</th><th>操作</th></tr></thead>
+    <tbody>${rows.map(event=>`<tr>
+      <td><span class="mono">${eventCellText(event.id)}</span><div class="event-cell-subtle">${esc(event.date||'2026-10-28')} ${esc(event.time)}</div></td>
+      <td><div class="event-type"><img src="${esc(eventImage(event))}" alt="事件证据缩略图" loading="lazy"><div>${eventCellText(event.type)}${event.priority==='高'?tag('优先','red'):''}</div></div></td>
+      <td>${eventCellText(event.location)}<div class="event-cell-subtle">${eventCellText(event.district+' · '+(event.department||'尚未派单'))}</div></td>
+      <td class="mono">${eventCellText(event.device)}</td>
+      <td class="mono" style="color:#79cbbb">${event.confidence}.0%</td><td>${tag(event.status)}</td>
+      <td><div class="event-row-actions">${eventRowActions(event)}</div></td>
+    </tr>`).join('')||'<tr><td colspan="7"><div class="empty">没有符合条件的事件，可重置筛选后重试。</div></td></tr>'}</tbody></table></div>${controls}`;
+}
 function eventsPage(){const review=page==='review';return pageHeader(review?'审核处置工作台':page==='search'?'事件数据检索':'事件管理',review?'核实每一次发现，跟进每一个问题，形成完整处置闭环。':page==='search'?'按编号、类型、状态与区域组合查询，支持导出当前结果。':'从 AI 发现到核查结案，统一管理城市问题的完整生命周期。',button('导出事件','export-events','download'),review?'EVENT WORKFLOW / 事件闭环':'EVENT CENTER / 事件中心')+(review?stats([['待人工审核',count('待审核'),'件','等待确认识别结果','review'],['处置进行中',count('处置中'),'件','已派发至责任部门','events'],['待现场核查',count('待核查'),'件','处置反馈待确认','pin'],['已结案归档',count('已结案'),'件','事件处理闭环完成','check']]):'')+`<section class="panel">${review?`<div class="tabbar">${['待审核','处置中','待核查','已结案','已驳回'].map(t=>`<button class="${reviewTab===t?'active':''}" data-action="review-tab" data-id="${t}">${t} <em>${count(t)}</em></button>`).join('')}</div>`:panelHead(page==='search'?'事件检索结果':'全部事件',`<small>数据日期 ${esc(state.today||'2026-10-28')}</small>`)}${filters()}<div id="event-table">${eventsTable()}</div></section>`;}
 function videoPage(){return pageHeader('AI 实时识别中心','面向城市管理场景的智能视频巡查与问题发现。',`<select id="camera-select" aria-label="选择监控设备">${['SB-018','SB-021','SB-036'].map(id=>`<option ${selectedCamera===id?'selected':''}>${id}</option>`).join('')}</select>${button('抓拍画面','snapshot','camera')}`,'AI VISION / 智能感知')+`<div class="video-layout"><div><section class="panel">${panelHead(`${selectedCamera} · ${streets[['SB-018','SB-021','SB-036'].indexOf(selectedCamera)]}`,tag('静态画面演示','blue'))}<div class="video-stage" id="video-stage"><img src="./assets/street.jpg" alt="从用户参考图提取的街道演示画面，非实时视频"><div class="video-overlay"></div><div class="video-top"><span class="live-pill"><i class="dot"></i>${paused?'预览已暂停':'演示预览 · 静态画面'}</span><span class="mono">${selectedCamera} / 1920 × 1080</span></div>${boxes&&state.ai.enabled?`<div class="detection" style="display:${state.ai.categories.includes('垃圾堆放')&&state.ai.confidence<=.92?'block':'none'}"><span>垃圾堆放 92%</span></div><div class="detection second" style="display:${state.ai.categories.includes('非机动车违停')&&state.ai.confidence<=.96?'block':'none'}"><span>非机动车违停 96%</span></div>`:''}<div class="video-bottom"><span>${esc(streets[['SB-018','SB-021','SB-036'].indexOf(selectedCamera)])}</span><span class="mono">2026-10-28 14:36:12</span></div></div><div class="video-controls">${button(paused?'继续预览':'暂停预览','pause',paused?'play':'pause','small')}${button(boxes?'隐藏识别框':'显示识别框','boxes','expand','small')}${button('放大','video-expand','expand','small')}<small>演示画面 · 未接入视频流或 AI 引擎</small></div></section><div class="camera-strip">${['SB-018','SB-021','SB-036'].map((id,i)=>`<button class="camera-mini ${selectedCamera===id?'active':''}" data-action="camera" data-id="${id}"><img src="./assets/street.jpg" alt="监控点演示画面" style="object-position:${i*50}%"><span>${id} · ${streets[i].slice(0,8)}</span></button>`).join('')}</div><section class="panel" style="margin-top:17px">${panelHead('最近识别记录','<a class="text-button" href="#events">查看事件 →</a>')}<div class="table-wrap"><table><thead><tr><th>发现时间</th><th>问题类型</th><th>置信度</th><th>事件状态</th></tr></thead><tbody>${state.events.slice(0,3).map(e=>`<tr><td>${e.time}</td><td>${e.type}</td><td>${e.confidence}%</td><td>${tag(e.status)}</td></tr>`).join('')}</tbody></table></div></section></div><section class="panel">${panelHead('识别参数配置',tag('演示参数','gray'))}<form class="settings" id="ai-form"><div class="setting-row"><span>启用 AI 识别显示</span><button class="switch ${state.ai.enabled?'on':''}" type="button" data-action="toggle-ai" role="switch" aria-checked="${state.ai.enabled}" aria-label="启用识别显示"></button></div><div class="field"><label class="range-label">置信度阈值 <b id="confidence-label">${Number(state.ai.confidence).toFixed(2)}</b></label><input name="confidence" id="confidence-range" aria-label="置信度阈值" type="range" min="0.5" max="0.99" step="0.01" value="${state.ai.confidence}"><small>低于阈值的识别结果不展示</small></div><div class="field"><label for="interval">检测间隔（秒）</label><select id="interval" name="interval">${[1,2,3,5,10].map(n=>`<option value="${n}" ${state.ai.interval===n?'selected':''}>${n} 秒</option>`).join('')}</select></div><div class="field"><label>识别场景</label><div>${types.map(t=>`<label class="check-row"><input type="checkbox" name="category" value="${t}" ${state.ai.categories.includes(t)?'checked':''}>${t}</label>`).join('')}</div></div><div class="setting-row"><span>模型版本</span><span class="mono">UrbanVision v2.4.1</span></div><div class="setting-row"><span>视频处理方案</span><span>FFmpeg · 预留接入</span></div><button class="button primary" style="width:100%" type="submit">${icon('check')}保存演示参数</button></form></section></div>`;}
 function mapPage(){return pageHeader('城市感知地图','聚合设备与事件，了解各区域的城市运行情况。',button('复位视图','map-reset','refresh'),'CITY PERCEPTION / 空间态势')+`<div class="grid-overview">${mapPanel(true)}${feedPanel()}</div>`;}
@@ -125,7 +152,13 @@ function detail(id){const e=state.events.find(e=>e.id===id);if(!e)return;const d
  let actions=eventDeleteButton(e)+button('关闭','close');if(e.status==='待审核')actions+=`<button class="button danger" data-action="transition" data-id="${e.id}" data-status="已驳回">驳回事件</button><button class="button primary" data-action="transition" data-id="${e.id}" data-status="处置中">${icon('check')}审核通过并派单</button>`;if(e.status==='处置中')actions+=`<button class="button primary" data-action="transition" data-id="${e.id}" data-status="待核查">提交处置反馈</button>`;if(e.status==='待核查')actions+=`<button class="button danger" data-action="transition" data-id="${e.id}" data-status="处置中">退回处置</button><button class="button primary" data-action="transition" data-id="${e.id}" data-status="已结案">核查通过并结案</button>`;modal('事件详情与处理',body,actions,true);}
 function download(name,content,mime='text/plain;charset=utf-8'){const url=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);toast('文件已生成，浏览器开始下载');}
 function csv(name,head,rows){const safe=v=>{let s=String(v??'');if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};download(name,'\ufeff'+[head,...rows].map(row=>row.map(safe).join(',')).join('\r\n'),'text/csv;charset=utf-8');}
-function exportEvents(all=false){const rows=all?state.events:filteredEvents();csv('城管事件_演示_20261028.csv',['事件编号','类型','区域','位置','设备','发现时间（北京时间）','置信度','状态','责任部门','说明'],rows.map(e=>[e.id,e.type,e.district,e.location,e.device,'2026-10-28 '+e.time,e.confidence+'%',e.status,e.department,e.note]));}
+function exportEvents(all=false){
+  const rows=all?state.events:filteredEvents();
+  const today=state.today||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
+  csv('城管事件_'+today+'.csv',['事件编号','类型','区域','位置','设备','发现时间（北京时间）','置信度','状态','责任部门','说明'],
+    rows.map(event=>[event.id,event.type,event.district,event.location,event.device,[event.date||'2026-10-28',event.time].filter(Boolean).join(' '),
+      event.confidence+'%',event.status,event.department,event.note]));
+}
 function deviceDetail(id){const d=state.devices.find(d=>d.id===id);if(!d)return;modal('设备信息',`<dl class="detail-info">${[['编号',d.id],['名称',d.name],['位置',d.location],['类型',d.type],['协议',d.protocol],['状态',d.online?'在线（模拟）':'离线（模拟）']].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`,button('关闭','close')+`<button class="button primary" data-action="device-toggle" data-id="${id}">模拟${d.online?'离线':'上线'}</button>`);}
 function addDevice(){modal('添加演示设备',`<form id="device-form"><div class="form-grid"><div class="field"><label for="device-name">设备名称</label><input id="device-name" name="name" placeholder="例如：人民路东口监控点" maxlength="60" required></div><div class="field"><label for="device-location">设备位置</label><input id="device-location" name="location" maxlength="80" required placeholder="填写道路或点位"></div><div class="field"><label for="device-district">所属区域</label><select id="device-district" name="district">${districts.map(d=>`<option>${d}</option>`).join('')}</select></div><div class="field"><label for="device-protocol">接入协议</label><select id="device-protocol" name="protocol"><option>RTSP</option><option>GB/T 28181</option><option>ONVIF</option></select></div></div><button class="button primary" type="submit" style="margin-top:14px">添加到设备列表</button></form>`);}
 function redrawTable(){tablePage=1;$('#event-table').innerHTML=eventsTable();}
@@ -140,14 +173,14 @@ document.addEventListener('click',e=>{if(e.target.closest('.sidebar a.nav-item')
  case 'refresh':el.classList.add('refreshing');setTimeout(()=>{render();toast('已刷新当前演示数据');},350);break;
  case 'go-events':location.hash='events';break;
  case 'feed-tab':feedTab=id;render();break;
- case 'review-tab':reviewTab=id;tablePage=1;render();break;
+ case 'review-tab':reviewTab=id;tablePage=1;reviewPage=1;render();break;
  case 'detail':detail(id);break;
  case 'map-point':selectedMap=Number(id);render();break;
  case 'zoom-in':mapZoom=Math.min(1.8,mapZoom+.2);render();break;
  case 'zoom-out':mapZoom=Math.max(.8,mapZoom-.2);render();break;
  case 'map-reset':mapZoom=1;selectedMap=0;render();break;
- case 'prev':tablePage=Math.max(1,tablePage-1);if(page==='devices')$('#device-list').innerHTML=deviceList();else $('#event-table').innerHTML=eventsTable();break;
- case 'next':tablePage++;if(page==='devices')$('#device-list').innerHTML=deviceList();else $('#event-table').innerHTML=eventsTable();break;
+ case 'prev':changeTablePage(-1);break;
+ case 'next':changeTablePage(1);break;
  case 'reset-filters':query='';typeFilter='';statusFilter='';districtFilter='';tablePage=1;render();break;
  case 'transition':{const record=state.events.find(r=>r.id===id);const next=el.dataset.status;const note=$('#event-note').value.trim();const valid={'待审核':['已驳回','处置中'],'处置中':['待核查'],'待核查':['已结案','处置中']};if(!valid[record.status]?.includes(next))return;if((next==='已驳回'||record.status==='处置中'||(record.status==='待核查'&&next==='处置中'))&&!note){toast('请先填写本次操作说明');$('#event-note').focus();return;}if($('#dispatch-dept'))record.department=$('#dispatch-dept').value;record.status=next;record.note=note;record.history.unshift({action:'状态变更为：'+next,time:new Date().toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}),note});if(state.settings.autoReport&&next==='处置中')record.reported=true;log('事件状态变更：'+next,id);closeDialog();render();toast(next==='处置中'?'事件已进入处置队列（演示）':'事件状态已更新为'+next);break;}
  case 'camera':selectedCamera=id;render();break;

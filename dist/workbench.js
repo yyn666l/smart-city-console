@@ -5,6 +5,8 @@ const workNav=[['overview','综合工作台','overview'],['video','视频智能�
 let screenLayout=4, cameraGroup='all', resourceQuery='', reviewSelected=null, reviewQuery='', queueStatus='待审核', evidenceView='现场抓拍', activeCameraIndex=0;
 const collapsedGroups=new Set(), openResourceCities=new Set();
 const reviewDrafts=new Map();
+const reviewPageSize=20;
+let reviewPage=1;
 const cameraViews=[
  {id:'SB-018',name:'老街 · 东口',area:'屯溪区',image:'street.jpg',type:'垃圾堆放',box:[36,55,21,35]},
  {id:'SB-021',name:'步行街 · 东口',area:'屯溪区',image:'junction.jpg',type:'非机动车违停',box:[64,47,25,39]},
@@ -148,10 +150,41 @@ function workVideo(){const active=cameraViews[activeCameraIndex];return pageHead
 function aiParameterDialog(){modal('识别任务参数',`<form id="ai-form"><div class="video-parameter-grid"><div><div class="field"><label class="range-label">置信度阈值 <b id="confidence-label">${Number(state.ai.confidence).toFixed(2)}</b></label><input name="confidence" id="confidence-range" aria-label="置信度阈值" type="range" min="0.5" max="0.99" step="0.01" value="${state.ai.confidence}"><small>低于阈值的识别结果不展示</small></div><div class="field"><label for="interval">检测间隔</label><select name="interval" id="interval">${[1,2,3,5,10].map(n=>`<option value="${n}" ${state.ai.interval===n?'selected':''}>${n} 秒</option>`).join('')}</select></div></div><div><div class="field"><label>识别场景</label>${types.map(t=>`<label class="check-row"><input type="checkbox" name="category" value="${t}" ${state.ai.categories.includes(t)?'checked':''}>${t}</label>`).join('')}</div></div></div><button class="button primary" type="submit" style="margin-top:15px">保存识别参数</button></form>`);}
 function workReview(){const statuses=['待审核','处置中','待核查','已结案','已驳回'];return pageHeader('事件审核处置','核实问题、确认分类、派发责任部门，跟踪处置进展。',button('事件台账','go-events','events')+button('导出事件','export-all','download'))+`<div class="review-summary">${[['待审核','待审核事件','review'],['处置中','正在处置','events'],['待核查','待核查反馈','pin'],['已结案','已结案归档','check']].map(([s,l,i])=>`<div class="review-kpi"><div><label>${l}</label><b class="mono">${count(s)}<small>件</small></b></div>${icon(i)}</div>`).join('')}</div><div class="review-layout"><section class="panel review-list-panel"><div class="tabbar">${statuses.map(s=>`<button class="${reviewTab===s?'active':''}" data-action="review-tab" data-id="${s}">${s}<em>${count(s)}</em></button>`).join('')}</div><div class="review-search"><input id="review-search" type="search" placeholder="搜索事件类型、编号或地点" aria-label="搜索审核事件" value="${esc(reviewQuery)}"></div><div id="review-items">${reviewList()}</div></section><div id="review-detail">${reviewDetail()}</div></div>`;}
 function reviewRows(){return state.events.filter(e=>e.status===reviewTab&&(!reviewQuery||[e.type,e.id,e.location].some(v=>v.includes(reviewQuery))));}
-function selectReviewRecord(){const rows=reviewRows();if(!rows.some(e=>e.id===reviewSelected))reviewSelected=rows[0]?.id||null;return state.events.find(e=>e.id===reviewSelected);}
-function reviewList(){selectReviewRecord();return `<div class="review-list">${reviewRows().map(e=>`<div class="review-list-item ${reviewSelected===e.id?'active':''}" role="button" tabindex="0" data-action="review-select" data-id="${e.id}"><img src="${eventImage(e)}" alt="${e.type}事件抓拍"><div><strong>${e.type}${e.priority==='高'?tag('优先','red'):tag(e.status)}</strong><p>${e.location}</p><small class="mono">${e.id.slice(-4)} · ${[e.time.slice(0,5),e.device].filter(Boolean).map(esc).join(' · ')}</small></div></div>`).join('')||'<div class="review-list-empty">暂无匹配的事件</div>'}</div>`;}
+function visibleReviewRows(rows){
+  reviewPage=Math.min(reviewPage,Math.max(1,Math.ceil(rows.length/reviewPageSize)));
+  const offset=(reviewPage-1)*reviewPageSize;
+  return rows.slice(offset,offset+reviewPageSize);
+}
+function selectReviewRecord(rows=visibleReviewRows(reviewRows())){
+  const selected=rows.find(event=>event.id===reviewSelected)||rows[0];
+  reviewSelected=selected?.id||null;
+  return selected;
+}
+function reviewList(){
+  const rows=reviewRows();
+  const visibleRows=visibleReviewRows(rows);
+  const pages=Math.ceil(rows.length/reviewPageSize);
+  selectReviewRecord(visibleRows);
+  const controls=pages>1?`<div class="pagination review-pagination">
+    <span>共 ${rows.length} 条 · ${reviewPage} / ${pages} 页</span>
+    <div>
+      <button type="button" class="button small" data-action="review-prev" aria-label="上一页审核事件" ${reviewPage<=1?'disabled':''}>${icon('left')}</button>
+      <button type="button" class="button small" data-action="review-next" aria-label="下一页审核事件" ${reviewPage>=pages?'disabled':''}>${icon('right')}</button>
+    </div>
+  </div>`:'';
+  return `<div class="review-list">${visibleRows.map(event=>`<div class="review-list-item ${reviewSelected===event.id?'active':''}" role="button" tabindex="0" data-action="review-select" data-id="${esc(event.id)}">
+    <img src="${esc(eventImage(event))}" alt="事件证据缩略图" loading="lazy">
+    <div><strong><span class="review-event-type">${esc(event.type)}</span>${event.priority==='高'?tag('优先','red'):tag(event.status)}</strong>
+    <p>${esc(event.location)}</p><small class="mono">${esc(event.id.slice(-4))} · ${[event.time.slice(0,5),event.device].filter(Boolean).map(esc).join(' · ')}</small></div>
+  </div>`).join('')||'<div class="review-list-empty">暂无匹配的事件</div>'}</div>${controls}`;
+}
+function redrawReview(){
+  $('#review-items').innerHTML=reviewList();
+  $('#review-detail').innerHTML=reviewDetail();
+  restoreReviewDepartment();
+}
 function reviewDetail(){const e=selectReviewRecord();if(!e)return `<section class="panel"><div class="empty">当前队列暂无事件。可切换状态查看其他任务。</div></section>`;const stages=['AI 发现','人工审核','派遣处置','现场核查','结案归档'];const step={'待审核':0,'已驳回':0,'处置中':2,'待核查':3,'已结案':4}[e.status];const canProcess=['待审核','处置中','待核查'].includes(e.status);const actions=e.status==='待审核'?`<button class="button" data-action="transition" data-id="${e.id}" data-status="已驳回">驳回事件</button><button class="button primary" data-action="transition" data-id="${e.id}" data-status="处置中">${icon('check')}审核通过并派单</button>`:e.status==='处置中'?`<button class="button primary" data-action="transition" data-id="${e.id}" data-status="待核查">提交处置反馈</button>`:e.status==='待核查'?`<button class="button" data-action="transition" data-id="${e.id}" data-status="处置中">退回重新处置</button><button class="button primary" data-action="transition" data-id="${e.id}" data-status="已结案">核查通过 · 结案</button>`:`<button class="button" data-action="detail" data-id="${e.id}">查看归档详情</button>`;
-return `<section class="panel review-detail">${panelHead(`<span>${e.type}<span class="case-number mono">${e.id}</span></span>`,tag(e.status))}<div class="case-main"><div class="case-stages">${stages.map((s,i)=>`<span class="${i<=step?'done':''}"><i>${i+1}</i>${s}</span>${i<4?'<span class="stage-arrow">—</span>':''}`).join('')}</div><div class="case-body"><div class="case-evidence"><figure><img src="${window.URBAN_LOCAL?eventImage(e):'./assets/'+(evidenceView==='关联点位'?'street.jpg':mediaFor(e))}" alt="${e.type}事件抓拍">${window.URBAN_LOCAL?'':`<div class="bbox"><span>${e.type} ${e.confidence}%</span></div>`}<figcaption>${evidenceView} · ${e.device} · ${e.date||'2026-10-28'} ${e.time}<button class="plain" style="float:right;color:white;padding:0" data-action="evidence-expand" data-id="${e.id}" aria-label="放大证据">${icon('expand')}</button></figcaption></figure><div class="evidence-views">${['现场抓拍','识别目标','关联点位'].map((s,i)=>`<button class="${evidenceView===s?'active':''}" data-action="evidence-view" data-view="${s}"><img src="${window.URBAN_LOCAL?eventImage(e):'./assets/'+(i===2?'street.jpg':mediaFor(e))}" alt="${s}抓拍素材" style="${i===1?'object-position:60% 70%;transform:scale(1.05)':''}"><span>${s}</span></button>`).join('')}</div></div><div><dl class="case-fields">${[['事件编号',e.id],['发现时间',(e.date||'2026-10-28')+' '+e.time],['发生地点',e.location],['所属区域',e.district],['问题分类','市容环境 / '+e.type],['采集设备',e.device],['发现来源',e.source||'AI 智能识别'],['AI 置信度',(e.source==='人工登记'?'不适用':e.confidence+'%')],['责任部门',e.department||'待分派']].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><div class="case-map light-map">${mapSVG()}<span class="map-pin">${icon('pin')}</span></div></div></div><div class="case-form"><h3>${e.status==='待审核'?'审核与派单':e.status==='处置中'?'处置结果反馈':e.status==='待核查'?'核查结果确认':'归档信息'}<small>操作人：管理员</small></h3>${e.status==='待审核'?`<div class="case-form-grid"><div class="field"><label for="dispatch-dept">责任部门</label><select id="dispatch-dept"><option>市容环境管理中心</option><option>属地街道办事处</option><option>城市管理综合执法大队</option><option>环境卫生管理处</option></select></div><div class="field"><label for="case-priority">事件优先级</label><select id="case-priority"><option value="普通" ${e.priority==='普通'?'selected':''}>普通</option><option value="高" ${e.priority==='高'?'selected':''}>高优先级</option></select></div></div>`:''}<div class="field" style="margin-bottom:0"><label for="event-note">${e.status==='待审核'?'审核意见（驳回时必填）':e.status==='处置中'?'处置反馈（必填）':e.status==='待核查'?'核查说明':'处理说明'}</label><textarea id="event-note" rows="2" maxlength="500" ${!canProcess?'readonly':''} placeholder="${e.status==='待审核'?'请核实现场情况，确认事件类型和责任部门…':'填写本次处理结果或核查说明…'}">${canProcess?esc(reviewDrafts.get(e.id)?.note||''):esc(e.note)}</textarea></div></div>${e.history.length?`<details class="case-history"><summary>${icon('clock')}流转记录（${e.history.length}）</summary><ul>${e.history.map(h=>`<li><b>${esc(h.action)}</b>${esc(h.time)}<br>${esc(h.note||'无补充说明')}</li>`).join('')}</ul></details>`:''}</div><div class="case-footer"><span></span><div>${actions}</div></div></section>`;}
+return `<section class="panel review-detail">${panelHead(`<span class="case-heading">${esc(e.type)}<span class="case-number mono">${esc(e.id)}</span></span>`,tag(e.status))}<div class="case-main"><div class="case-stages">${stages.map((s,i)=>`<span class="${i<=step?'done':''}"><i>${i+1}</i>${s}</span>${i<4?'<span class="stage-arrow">—</span>':''}`).join('')}</div><div class="case-body"><div class="case-evidence"><figure><img src="${window.URBAN_LOCAL?eventImage(e):'./assets/'+(evidenceView==='关联点位'?'street.jpg':mediaFor(e))}" alt="${e.type}事件抓拍">${window.URBAN_LOCAL?'':`<div class="bbox"><span>${e.type} ${e.confidence}%</span></div>`}<figcaption>${evidenceView} · ${e.device} · ${e.date||'2026-10-28'} ${e.time}<button class="plain" style="float:right;color:white;padding:0" data-action="evidence-expand" data-id="${e.id}" aria-label="放大证据">${icon('expand')}</button></figcaption></figure><div class="evidence-views">${['现场抓拍','识别目标','关联点位'].map((s,i)=>`<button class="${evidenceView===s?'active':''}" data-action="evidence-view" data-view="${s}"><img src="${window.URBAN_LOCAL?eventImage(e):'./assets/'+(i===2?'street.jpg':mediaFor(e))}" alt="${s}抓拍素材" style="${i===1?'object-position:60% 70%;transform:scale(1.05)':''}"><span>${s}</span></button>`).join('')}</div></div><div><dl class="case-fields">${[['事件编号',e.id],['发现时间',(e.date||'2026-10-28')+' '+e.time],['发生地点',e.location],['所属区域',e.district],['问题分类','市容环境 / '+e.type],['采集设备',e.device],['发现来源',e.source||'AI 智能识别'],['AI 置信度',(e.source==='人工登记'?'不适用':e.confidence+'%')],['责任部门',e.department||'待分派']].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><div class="case-map light-map">${mapSVG()}<span class="map-pin">${icon('pin')}</span></div></div></div><div class="case-form"><h3>${e.status==='待审核'?'审核与派单':e.status==='处置中'?'处置结果反馈':e.status==='待核查'?'核查结果确认':'归档信息'}<small>操作人：管理员</small></h3>${e.status==='待审核'?`<div class="case-form-grid"><div class="field"><label for="dispatch-dept">责任部门</label><select id="dispatch-dept"><option>市容环境管理中心</option><option>属地街道办事处</option><option>城市管理综合执法大队</option><option>环境卫生管理处</option></select></div><div class="field"><label for="case-priority">事件优先级</label><select id="case-priority"><option value="普通" ${e.priority==='普通'?'selected':''}>普通</option><option value="高" ${e.priority==='高'?'selected':''}>高优先级</option></select></div></div>`:''}<div class="field" style="margin-bottom:0"><label for="event-note">${e.status==='待审核'?'审核意见（驳回时必填）':e.status==='处置中'?'处置反馈（必填）':e.status==='待核查'?'核查说明':'处理说明'}</label><textarea id="event-note" rows="2" maxlength="500" ${!canProcess?'readonly':''} placeholder="${e.status==='待审核'?'请核实现场情况，确认事件类型和责任部门…':'填写本次处理结果或核查说明…'}">${canProcess?esc(reviewDrafts.get(e.id)?.note||''):esc(e.note)}</textarea></div></div>${e.history.length?`<details class="case-history"><summary>${icon('clock')}流转记录（${e.history.length}）</summary><ul>${e.history.map(h=>`<li><b>${esc(h.action)}</b>${esc(h.time)}<br>${esc(h.note||'无补充说明')}</li>`).join('')}</ul></details>`:''}</div><div class="case-footer"><span></span><div>${actions}</div></div></section>`;}
 function deviceActions(device){
   const id=esc(device.id);
   const details=`<button type="button" class="text-button" data-action="device-detail" data-id="${id}">设备详情</button>`;
@@ -162,7 +195,7 @@ function deviceList(devices=state.devices){const all=devices.filter(d=>(!query||
 function mapSVG(){let blocks='';for(let y=0;y<9;y++)for(let x=0;x<15;x++){if((x+y)%5)blocks+=`<rect x="${x*60+8}" y="${y*48+8}" width="${38+x%3*3}" height="${29+y%2*3}" rx="2" fill="${(x+y)%7===0?'#d1e2d6':'#e0e7e7'}"/>`;}
 return `<svg class="city-map light-map" viewBox="0 0 900 420" preserveAspectRatio="xMidYMid slice" aria-label="城区位置示意图，非真实地图"><rect width="900" height="420" fill="#edf1f0"/>${blocks}<path class="map-river" d="M710-40C600 75 775 100 684 190S614 310 690 460" fill="none" stroke="#c2dfe9" stroke-width="56"/><g fill="#cfe1d3"><path d="M50 95h130v77H80zM420 30h85l20 65h-88zM340 300h120v70H320z"/></g><g fill="none" stroke="#fff" stroke-width="7"><path d="M-20 80L900 125M-20 200L920 250M-20 330L920 363M135-30L210 450M310-30L350 450M510-30L476 450M810-30L760 450M-10 410L910 10M-40 10L820 430"/></g><path d="M-20 290C180 230 360 300 520 240S740 125 930 175M405-40C465 100 355 180 410 280S515 370 540 460" fill="none" stroke="#fefefe" stroke-width="13"/><path d="M-20 290C180 230 360 300 520 240S740 125 930 175M405-40C465 100 355 180 410 280S515 370 540 460" fill="none" stroke="#e8d9b5" stroke-width="3"/><g fill="#9aadb9" font-size="12"><text x="205" y="108">屯溪区</text><text x="510" y="320">黄山区</text><text x="110" y="290">徽州区</text><text x="745" y="80">歙县</text><text x="427" y="182" fill="#7d95a4" font-size="16">黄 山</text><text x="287" y="211" font-size="10">长江中路</text><text x="560" y="233" font-size="10">芜湖路</text><text x="660" y="365" font-size="10" fill="#8aafbf">南淝河</text></g></svg>`;}
 function manualEvent(){modal('人工登记城市管理事件',`<form id="manual-event-form"><div class="form-grid"><div class="field"><label for="manual-type">事件类型</label><select name="type" id="manual-type">${types.map(t=>`<option>${t}</option>`).join('')}</select></div><div class="field"><label for="manual-district">所属区域</label><select name="district" id="manual-district">${districts.map(d=>`<option>${d}</option>`).join('')}</select></div></div><div class="field"><label for="manual-location">发生位置</label><input id="manual-location" name="location" maxlength="80" required value="${esc(cameraViews[activeCameraIndex].name.replace(' · ','与'))}"></div><div class="field"><label for="manual-note">问题描述</label><textarea name="note" id="manual-note" maxlength="500" required rows="3" placeholder="描述现场发现的问题…"></textarea></div><button class="button primary" type="submit" style="margin-top:14px">登记并进入待审队列</button></form>`);}
-document.addEventListener('input',e=>{if(e.target.id==='event-note'&&page==='review'&&reviewSelected){reviewDrafts.set(reviewSelected,{...reviewDrafts.get(reviewSelected),note:e.target.value});}if(e.target.id==='resource-search'){resourceQuery=e.target.value.trim();$('#resource-tree').innerHTML=resourceTreeContent();}if(e.target.id==='review-search'){reviewQuery=e.target.value.trim();$('#review-items').innerHTML=reviewList();$('#review-detail').innerHTML=reviewDetail();}});
+document.addEventListener('input',e=>{if(e.target.id==='event-note'&&page==='review'&&reviewSelected){reviewDrafts.set(reviewSelected,{...reviewDrafts.get(reviewSelected),note:e.target.value});}if(e.target.id==='resource-search'){resourceQuery=e.target.value.trim();$('#resource-tree').innerHTML=resourceTreeContent();}if(e.target.id==='review-search'){reviewQuery=e.target.value.trim();reviewPage=1;redrawReview();}});
 document.addEventListener('click',e=>{const el=e.target.closest('[data-action]');if(!el||el.disabled)return;const a=el.dataset.action;
 switch(a){
 case 'wall-layout':screenLayout=Number(el.dataset.size);render();break;
@@ -187,8 +220,35 @@ case 'tree-group':{
 case 'all-cameras':case 'clear-camera-filter':cameraGroup='all';render();break;
 case 'expand-resources':$('#resource-panel').classList.toggle('expanded');break;
 case 'queue-filter':queueStatus=el.dataset.status;render();break;
-case 'open-review':{const record=state.events.find(r=>r.id===el.dataset.id);reviewSelected=record.id;reviewTab=record.status;reviewQuery='';evidenceView='现场抓拍';if(page==='review')render();else location.hash='review';break;}
-case 'review-select':reviewSelected=el.dataset.id;evidenceView='现场抓拍';$('#review-items').innerHTML=reviewList();$('#review-detail').innerHTML=reviewDetail();break;
+case 'open-review':{
+  const record=state.events.find(r=>r.id===el.dataset.id);
+  if(!record)break;
+  reviewSelected=record.id;
+  reviewTab=record.status;
+  reviewQuery='';
+  reviewPage=Math.floor(reviewRows().findIndex(event=>event.id===record.id)/reviewPageSize)+1;
+  evidenceView='现场抓拍';
+  if(page==='review')render();else location.hash='review';
+  break;
+}
+case 'review-prev':
+case 'review-next':{
+  reviewPage+=el.dataset.action==='review-prev'?-1:1;
+  evidenceView='现场抓拍';
+  redrawReview();
+  const button=$('#review-items [data-action="'+el.dataset.action+'"]:not(:disabled)')||$('#review-items .review-pagination button:not(:disabled)');
+  button?.focus({preventScroll:true});
+  break;
+}
+case 'review-select':{
+  const scrollTop=$('#review-items .review-list').scrollTop;
+  reviewSelected=el.dataset.id;
+  evidenceView='现场抓拍';
+  redrawReview();
+  $('#review-items .review-list').scrollTop=scrollTop;
+  $('#review-items .review-list-item.active')?.focus({preventScroll:true});
+  break;
+}
 case 'evidence-view':evidenceView=el.dataset.view;$('#review-detail').innerHTML=reviewDetail();restoreReviewDepartment();break;
 case 'evidence-expand':{const record=state.events.find(r=>r.id===el.dataset.id);modal('事件证据',`<img src="${eventImage(record)}" alt="事件事件抓拍" style="max-height:65vh;object-fit:contain;width:100%">`,button('关闭','close'),true);break;}
 case 'ai-parameters':aiParameterDialog();break;
