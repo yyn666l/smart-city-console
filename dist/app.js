@@ -58,7 +58,8 @@ function save(){try{localStorage.setItem('urbanops-demo-v1',JSON.stringify(state
 function log(action,target){state.audit.unshift({time:new Date().toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}),action,target});state.audit=state.audit.slice(0,100);save();}
 let page='overview', tablePage=1, query='', typeFilter='', statusFilter='', districtFilter='', reviewTab='待审核', feedTab='全部', selectedCamera='SB-018', selectedMap=0, mapZoom=1, boxes=true, paused=false;
 function eventImage(e){return window.URBAN_LOCAL?(e.evidence||'./assets/empty-evidence.svg'):'./assets/'+(e.type==='垃圾堆放'?'waste.jpg':e.type==='占道经营'?'junction.jpg':e.type==='道路遗撒'?'boulevard.jpg':'street.jpg');}
-const count=s=>state.events.filter(e=>e.status===s).length;
+let reloadEventView=null;
+const count=status=>state.eventSummary?(state.eventSummary.by_status[status]||0):state.events.filter(event=>event.status===status).length;
 const labelClass=s=>({'待审核':'','处置中':'blue','待核查':'blue','已结案':'green','已驳回':'gray','在线':'green','离线':'red','已上报':'green','待上报':'','上报成功':'green'}[s]||'');
 const tag=(s,cls)=>`<span class="tag ${cls??labelClass(s)}">${esc(s)}</span>`;
 const button=(label,action,ico='',cls='')=>`<button class="button ${cls}" data-action="${action}">${ico?icon(ico):''}${label}</button>`;
@@ -104,6 +105,7 @@ function eventRowActions(event){
   return page==='events'?detail+' '+eventDeleteButton(event,true):detail;
 }
 function pagedEventRows(items,size=8){
+  if(state.eventList)return {rows:state.eventList.items,controls:pagination(state.eventList.total,size)};
   const controls=pagination(items.length,size);
   const start=(tablePage-1)*size;
   return {rows:items.slice(start,start+size),controls};
@@ -111,6 +113,7 @@ function pagedEventRows(items,size=8){
 function changeTablePage(delta){
   tablePage=Math.max(1,tablePage+delta);
   if(page==='devices')$('#device-list').innerHTML=deviceList();
+  else if(reloadEventView)reloadEventView($('#event-table')?'table':undefined);
   else if($('#event-table'))$('#event-table').innerHTML=eventsTable();
   else render();
 }
@@ -161,8 +164,8 @@ function exportEvents(all=false){
 }
 function deviceDetail(id){const d=state.devices.find(d=>d.id===id);if(!d)return;modal('设备信息',`<dl class="detail-info">${[['编号',d.id],['名称',d.name],['位置',d.location],['类型',d.type],['协议',d.protocol],['状态',d.online?'在线（模拟）':'离线（模拟）']].map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`,button('关闭','close')+`<button class="button primary" data-action="device-toggle" data-id="${id}">模拟${d.online?'离线':'上线'}</button>`);}
 function addDevice(){modal('添加演示设备',`<form id="device-form"><div class="form-grid"><div class="field"><label for="device-name">设备名称</label><input id="device-name" name="name" placeholder="例如：人民路东口监控点" maxlength="60" required></div><div class="field"><label for="device-location">设备位置</label><input id="device-location" name="location" maxlength="80" required placeholder="填写道路或点位"></div><div class="field"><label for="device-district">所属区域</label><select id="device-district" name="district">${districts.map(d=>`<option>${d}</option>`).join('')}</select></div><div class="field"><label for="device-protocol">接入协议</label><select id="device-protocol" name="protocol"><option>RTSP</option><option>GB/T 28181</option><option>ONVIF</option></select></div></div><button class="button primary" type="submit" style="margin-top:14px">添加到设备列表</button></form>`);}
-function redrawTable(){tablePage=1;$('#event-table').innerHTML=eventsTable();}
-document.addEventListener('input',e=>{if(e.target.id==='search-input'){query=e.target.value.trim();redrawTable();}if(e.target.id==='device-search'){query=e.target.value.trim();tablePage=1;$('#device-list').innerHTML=deviceList();}if(e.target.id==='confidence-range')$('#confidence-label').textContent=Number(e.target.value).toFixed(2);});
+function redrawTable(debounce=false){tablePage=1;if(reloadEventView)reloadEventView('table',debounce);else $('#event-table').innerHTML=eventsTable();}
+document.addEventListener('input',e=>{if(e.target.id==='search-input'){query=e.target.value.trim();redrawTable(true);}if(e.target.id==='device-search'){query=e.target.value.trim();tablePage=1;$('#device-list').innerHTML=deviceList();}if(e.target.id==='confidence-range')$('#confidence-label').textContent=Number(e.target.value).toFixed(2);});
 document.addEventListener('change',e=>{const id=e.target.id;if(id==='type-filter'){typeFilter=e.target.value;redrawTable();}if(id==='status-filter'){statusFilter=e.target.value;redrawTable();}if(id==='district-filter'){districtFilter=e.target.value;redrawTable();}if(id==='camera-select'){selectedCamera=e.target.value;render();}if(id==='device-status'){statusFilter=e.target.value;tablePage=1;$('#device-list').innerHTML=deviceList();}});
 document.addEventListener('submit',e=>{e.preventDefault();const form=e.target;const fd=new FormData(form);if(form.id==='ai-form'){const categories=fd.getAll('category');if(!categories.length){toast('请至少选择一种识别场景');return;}state.ai={...state.ai,confidence:Number(fd.get('confidence')),interval:Number(fd.get('interval')),categories};log('保存 AI 演示参数','AI 实时识别');render();toast('识别演示参数已保存');}if(form.id==='rule-form'){state.rules={seconds:Number(fd.get('seconds')),meters:Number(fd.get('meters')),similarity:Number(fd.get('similarity')),enabled:fd.has('enabled')};log('更新去重规则','事件去重');render();toast('去重规则已保存，仅用于演示');}if(form.id==='settings-form'){const name=String(fd.get('name')).trim(),department=String(fd.get('department')).trim();if(!name||!department){toast('平台名称和管理单位不能为空');return;}state.settings={name,department,autoReport:fd.has('autoReport')};log('更新系统设置','平台配置');render();toast('系统设置已保存');}if(form.id==='device-form'){const name=String(fd.get('name')).trim(),location=String(fd.get('location')).trim();if(!name||!location){toast('请填写设备名称和位置');return;}const max=Math.max(...state.devices.map(d=>Number(d.id.slice(3))));const id=`SB-${String(max+1).padStart(3,'0')}`;state.devices.unshift({id,name,location,district:fd.get('district'),protocol:fd.get('protocol'),online:true,type:'固定摄像头'});log('添加演示设备',id);tablePage=1;closeDialog();render();toast('已添加演示设备 '+id);}});
 document.addEventListener('click',e=>{if(e.target.closest('.sidebar a.nav-item'))setNavigationOpen(false);if(e.target.classList.contains('modal-backdrop')){closeDialog();return;}const el=e.target.closest('[data-action]');if(!el||el.disabled)return;const action=el.dataset.action,id=el.dataset.id;
@@ -173,7 +176,7 @@ document.addEventListener('click',e=>{if(e.target.closest('.sidebar a.nav-item')
  case 'refresh':el.classList.add('refreshing');setTimeout(()=>{render();toast('已刷新当前演示数据');},350);break;
  case 'go-events':location.hash='events';break;
  case 'feed-tab':feedTab=id;render();break;
- case 'review-tab':reviewTab=id;tablePage=1;reviewPage=1;render();break;
+ case 'review-tab':reviewTab=id;tablePage=1;reviewPage=1;reviewTarget='';render();break;
  case 'detail':detail(id);break;
  case 'map-point':selectedMap=Number(id);render();break;
  case 'zoom-in':mapZoom=Math.min(1.8,mapZoom+.2);render();break;

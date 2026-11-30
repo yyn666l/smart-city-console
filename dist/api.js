@@ -32,11 +32,12 @@ if(window.URBAN_LOCAL){
    activeCameraIndex=index>=0?index:0;
    selectedCamera=cameraViews[activeCameraIndex]?.id||'';
  }
- async function refresh({onlyChanged=false}={}){
-   const previousPage=page;
-   const data=await api('/bootstrap');
-   if(onlyChanged&&(previousPage!==page||pending||$('.modal')||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||JSON.stringify(data)===JSON.stringify(state)))return;
+ async function refresh(){
+   const [data,summary]=await Promise.all([api('/bootstrap?compact=true'),api('/events/summary')]);
+   viewRead++;
+   loadedView='';
    state=data;
+   applySummary(summary);
    actor=data.user;
    ready=true;
    const firstSection=deviceSections().find(section=>data.devices.some(device=>deviceMatchesSection(device,section.id)))?.id||deviceSections()[0]?.id||'';
@@ -48,17 +49,127 @@ if(window.URBAN_LOCAL){
    if(UrbanTheme.current!==theme)UrbanTheme.apply(theme);
    if(!savingLiquidGlass)UrbanTheme.setLiquidGlass(data.preferences?.liquidGlass);
    syncCameras();
-   render();
+   await render();
  }
  async function mutate(operation,message){if(pending)return;pending=true;try{await operation();closeDialog();await refresh();if(message)toast(message);}catch(error){toast(error.message);}finally{pending=false;}}
  function showAccess(setup){UrbanTheme.setLiquidGlass(false);loader.hidden=false;clearPlayers();$('#app').innerHTML='';loader.className='login-shell';loader.innerHTML=`<section class="login-card"><h1>智慧城管平台</h1><p>${setup?'创建系统管理员账号':'城市智能感知与事件处置'}</p><form id="access-form"><div class="field"><label for="access-username">账号</label><input id="access-username" name="username" autocomplete="username" minlength="3" maxlength="60" required value="${setup?'admin':''}"></div>${setup?'<div class="field"><label for="access-name">管理员名称</label><input id="access-name" name="name" value="系统管理员" maxlength="80" required></div>':''}<div class="field"><label for="access-password">密码</label><input id="access-password" name="password" type="password" minlength="${setup?10:1}" maxlength="128" autocomplete="${setup?'new-password':'current-password'}" required></div>${setup?'<div class="field"><label for="access-confirm">确认密码</label><input id="access-confirm" name="confirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></div>':''}<div class="login-error" role="alert" id="access-error"></div><button class="button primary" type="submit">${setup?'初始化并进入系统':'登录系统'}</button></form></section>`;$('#access-form').addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(e.target),button=$('button',e.target);if(setup&&fd.get('password')!==fd.get('confirm')){$('#access-error').textContent='两次密码输入不一致';return;}button.disabled=true;try{await api(setup?'/setup':'/login',{method:'POST',body:{username:fd.get('username'),password:fd.get('password'),name:fd.get('name')}});await refresh();loader.hidden=true;}catch(err){$('#access-error').textContent=err.message;}finally{button.disabled=false;}});$('#access-username').focus();}
 
- render=function(){if(!ready)return;clearPlayers();oldRender(page==='video'?'video:'+videoMode:page);decorate();};
- workStats=function(){const online=state.devices.filter(d=>d.online).length,today=state.events.filter(e=>e.date===localDay());return stats([['今日发现事件',today.length,'件','按北京时间统计','events'],['待人工审核',count('待审核'),'件','等待人工核实','review'],['处置任务',count('处置中')+count('待核查'),'件',`处置中 ${count('处置中')} · 待核查 ${count('待核查')}`,'check'],['设备在线',online,`/ ${state.devices.length} 台`,`在线率 ${(online/Math.max(1,state.devices.length)*100).toFixed(1)}%`,'devices']]);};
+ function tableEventParams(){
+   return {q:query,kind:typeFilter,status:statusFilter,district:districtFilter};
+ }
+ function eventView(){
+   let params;
+   switch(page){
+     case 'events':case 'search':params={view:'table',page:tablePage,size:8,...tableEventParams()};break;
+     case 'review':params={view:'review',page:reviewPage,size:reviewPageSize,status:reviewTab,q:reviewQuery,focus:reviewTarget};break;
+     case 'dedup':case 'upload':params={view:page,page:tablePage,size:12};break;
+     case 'overview':case 'video':params={view:'dashboard',size:8,status:queueStatus==='全部'?'':queueStatus};break;
+     case 'map':params={view:'map',size:200};break;
+     default:return null;
+   }
+   return {route:page,params:new URLSearchParams(params)};
+ }
+ const viewKey=view=>view?view.route+'?'+view.params.toString():'';
+ const matchesView=(view,key)=>viewKey(view)===key;
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const canPoll=()=>ready&&!document.hidden&&!pending&&!$('.modal')&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);
+ let loadedView='', viewRead=0, searchTimer, polling=false;
+ function draw(){
+   if(!ready)return;
+   clearPlayers();
+   oldRender(page==='video'?'video:'+videoMode:page);
+   decorate();
+ }
+ async function readEventView(part, onlyChanged=false, forceDraw=false){
+   const requested=eventView();
+   if(!requested)return draw();
+   const key=viewKey(requested);
+   const request=++viewRead;
+   try{
+     const data=await api('/events?'+requested.params);
+     if(request!==viewRead||!ready||!matchesView(eventView(),key)||(onlyChanged&&!canPoll()))return;
+     if(onlyChanged&&!forceDraw&&same(data,state.eventList))return;
+     state.eventList=data;
+     state.events=[...new Map([...data.items,...(data.queue||[])].map(event=>[event.id,event])).values()];
+     state.deliveries=data.deliveries||[];
+     if(page==='review'){
+       if(reviewTarget&&data.items.some(event=>event.id===reviewTarget))reviewSelected=reviewTarget;
+       reviewPage=data.page;
+       reviewTarget='';
+     }else if(['events','search','upload','dedup'].includes(page))tablePage=data.page;
+     loadedView=viewKey(eventView());
+     if(part==='table'&&$('#event-table'))$('#event-table').innerHTML=eventsTable();
+     else if(part==='review'&&$('#review-items'))redrawReview();
+     else if(part==='overview'&&$('#main')?.dataset.page==='overview')drawOverviewEvents();
+     else draw();
+   }catch(error){
+     if(request!==viewRead||onlyChanged||!ready||!matchesView(eventView(),key))return;
+     if($('#main')?.dataset.page!==page){
+       state.eventList=null;
+       state.events=[];
+       state.deliveries=[];
+       draw();
+     }
+     toast(error.message);
+   }
+ }
+ reloadEventView=(part, debounce=false)=>{
+   clearTimeout(searchTimer);
+   if(debounce){
+     viewRead++;
+     searchTimer=setTimeout(()=>readEventView(part),200);
+     return;
+   }
+   return readEventView(part);
+ };
+ reviewDetailUpdated=()=>decorate();
+ render=function(){
+   if(!ready)return;
+   const key=viewKey(eventView());
+   return key&&(key!==loadedView||$('#main')?.dataset.page!==page)?reloadEventView():draw();
+ };
+ function applySummary(summary){
+   state.eventSummary=summary;
+   state.today=summary.today;
+ }
+ function drawOverviewEvents(){
+   const metrics=$('.overview-metrics .stats');
+   const trend=$('.overview-bottom .chart-body');
+   const queue=$('.overview-workspace .alert-queue');
+   if(metrics)metrics.outerHTML=workStats();
+   if(trend)trend.outerHTML=trendChart();
+   if(queue)queue.outerHTML=queuePanel(5);
+   $('[data-overview-closed]').textContent=state.eventSummary.trend.at(-1)?.closed||0;
+   $('[data-overview-review]').textContent=count('待核查');
+   updateWorkNavigation();
+ }
+ async function pollWorkspace(){
+   if(polling||!canPoll())return;
+   const route=page;
+   if(!['overview','upload','devices','video'].includes(route))return;
+   polling=true;
+   try{
+     if(route==='video'){
+       if(videoMode==='live'){await loadJobs();await loadRecordingStatus();}
+       return;
+     }
+     if(route==='upload'){await readEventView(undefined,true);return;}
+     const [devices, summary]=await Promise.all([api('/devices'),route==='overview'?api('/events/summary'):null]);
+     if(page!==route||!canPoll())return;
+     const deviceChanged=!same(devices,state.devices);
+     const summaryChanged=summary&&!same(summary,state.eventSummary);
+     if(deviceChanged){state.devices=devices;syncCameras();}
+     if(summaryChanged)applySummary(summary);
+     if(route==='overview')await readEventView(deviceChanged?undefined:'overview',true,deviceChanged||summaryChanged);
+     else if(deviceChanged)draw();
+   }catch{}finally{polling=false;}
+ }
+
+ workStats=function(){const online=state.devices.filter(d=>d.online).length,today=state.eventSummary.trend.at(-1)?.found||0;return stats([['今日发现事件',today,'件','按北京时间统计','events'],['待人工审核',count('待审核'),'件','等待人工核实','review'],['处置任务',count('处置中')+count('待核查'),'件',`处置中 ${count('处置中')} · 待核查 ${count('待核查')}`,'check'],['设备在线',online,`/ ${state.devices.length} 台`,`在线率 ${(online/Math.max(1,state.devices.length)*100).toFixed(1)}%`,'devices']]);};
  basicStats=workStats;
- donut=function(){const total=state.events.length;let offset=0;return `<div class="donut-layout"><div class="donut"><svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="52" fill="none" stroke="#eef2f8" stroke-width="13"/>${types.map((t,i)=>{const n=state.events.filter(e=>e.type===t).length,len=total?n/total*326.7:0,result=`<circle cx="70" cy="70" r="52" fill="none" stroke="${colors[i%colors.length]}" stroke-width="13" stroke-dasharray="${len} ${326.7-len}" stroke-dashoffset="${-offset}"/>`;offset+=len;return result;}).join('')}</svg><div class="donut-center">${total}<small>事件总数</small></div></div><div class="donut-legend">${types.map((t,i)=>`<div><i style="background:${colors[i%colors.length]}"></i>${t}<b>${state.events.filter(e=>e.type===t).length}</b></div>`).join('')}</div></div>`;};
- trendChart=function(){const end=new Date(localDay()+'T00:00:00+08:00'),days=Array.from({length:7},(_,i)=>new Date(end.getTime()-(6-i)*86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}));const found=days.map(d=>state.events.filter(e=>e.date===d).length),closed=days.map(d=>state.events.filter(e=>e.status==='已结案'&&e.history?.at(-1)?.time?.startsWith(d)).length);const max=Math.max(5,...found,...closed),points=values=>values.map((v,i)=>`${35+i*59},${126-v/max*100}`).join(' ');return `<div class="chart-body"><div class="chart-legend"><span><i></i>事件发现</span><span><i></i>事件结案</span></div><svg class="trend-chart" viewBox="0 0 420 160" aria-label="近七日事件统计">${[26,76,126].map((y,i)=>`<path class="chart-grid" d="M30 ${y}H400"/><text class="chart-text" x="3" y="${y}">${Math.round(max*(2-i)/2)}</text>`).join('')}<polyline points="${points(found)}" fill="none" stroke="#4088ed" stroke-width="2"/><polyline points="${points(closed)}" fill="none" stroke="#62bca4" stroke-width="2"/>${days.map((d,i)=>`<text class="chart-text" x="${25+i*59}" y="148">${d.slice(5)}</text>`).join('')}</svg></div>`;};
- rankings=function(){return `<div class="rank-list">${districts.map((d,i)=>{const rows=state.events.filter(e=>e.district===d),rate=rows.length?Math.round(rows.filter(e=>e.status==='已结案').length/rows.length*100):0;return `<div class="rank-item"><span class="rank-index">${i+1}</span><span>${esc(d)}</span><div class="progress"><i style="width:${rate}%"></i></div><span>${rate}%</span></div>`;}).join('')}</div>`;};
+ donut=function(){const {total,by_kind}=state.eventSummary;const kinds=[...new Set([...types,...Object.keys(by_kind)])];let offset=0;return `<div class="donut-layout"><div class="donut"><svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="52" fill="none" stroke="#eef2f8" stroke-width="13"/>${kinds.map((t,i)=>{const n=(by_kind[t]||0),len=total?n/total*326.7:0,result=`<circle cx="70" cy="70" r="52" fill="none" stroke="${colors[i%colors.length]}" stroke-width="13" stroke-dasharray="${len} ${326.7-len}" stroke-dashoffset="${-offset}"/>`;offset+=len;return result;}).join('')}</svg><div class="donut-center">${total}<small>事件总数</small></div></div><div class="donut-legend">${kinds.map((t,i)=>`<div><i style="background:${colors[i%colors.length]}"></i>${esc(t)}<b>${(by_kind[t]||0)}</b></div>`).join('')}</div></div>`;};
+ trendChart=function(){const trend=state.eventSummary.trend,days=trend.map(day=>day.date),found=trend.map(day=>day.found),closed=trend.map(day=>day.closed);const max=Math.max(5,...found,...closed),points=values=>values.map((v,i)=>`${35+i*59},${126-v/max*100}`).join(' ');return `<div class="chart-body"><div class="chart-legend"><span><i></i>事件发现</span><span><i></i>事件结案</span></div><svg class="trend-chart" viewBox="0 0 420 160" aria-label="近七日事件统计">${[26,76,126].map((y,i)=>`<path class="chart-grid" d="M30 ${y}H400"/><text class="chart-text" x="3" y="${y}">${Math.round(max*(2-i)/2)}</text>`).join('')}<polyline points="${points(found)}" fill="none" stroke="#4088ed" stroke-width="2"/><polyline points="${points(closed)}" fill="none" stroke="#62bca4" stroke-width="2"/>${days.map((d,i)=>`<text class="chart-text" x="${25+i*59}" y="148">${d.slice(5)}</text>`).join('')}</svg></div>`;};
+ rankings=function(){return `<div class="rank-list">${districts.map((d,i)=>{const entry=state.eventSummary.by_district[d],rate=entry?.total?Math.round(entry.closed/entry.total*100):0;return `<div class="rank-item"><span class="rank-index">${i+1}</span><span>${esc(d)}</span><div class="progress"><i style="width:${rate}%"></i></div><span>${rate}%</span></div>`;}).join('')}</div>`;};
  function deviceSections(){
    return state.device_sections||[];
  }
@@ -285,8 +396,8 @@ if(window.URBAN_LOCAL){
    ).join('')||'<tr><td colspan="5" class="empty">暂无已定位设备</td></tr>';
  }
  mapPage=function(){return pageHeader('城市感知地图','',button('刷新','refresh','refresh'))+`<section class="panel">${panelHead('设备空间位置')}<div class="local-map" id="spatial-map" aria-label="城市感知地图"></div><div class="table-wrap"><table><thead><tr><th>点位名称</th><th>经度</th><th>纬度</th><th>位置</th><th>定位更新</th></tr></thead><tbody id="device-location-rows">${deviceLocationRows()}</tbody></table></div></section>`;};
- uploadPage=function(){const {rows,controls}=pagedEventRows(state.events.filter(e=>!['待审核','已驳回'].includes(e.status)),12);return pageHeader('事件上报管理','',button('批量上报','report-all','upload','primary'))+`<section class="panel">${panelHead("上报队列")}<div class="table-wrap" role="region" aria-label="上报队列" tabindex="0"><table class="event-queue-table"><thead><tr><th>事件编号</th><th>事件类型</th><th>位置</th><th>上报状态</th><th>重试次数</th><th>操作</th></tr></thead><tbody>${rows.map(e=>{const deliveries=state.deliveries.filter(task=>task.event_id===e.id),d=['succeeded','sending','queued','retrying','failed'].map(status=>deliveries.findLast(task=>task.state===status)).find(Boolean),names={queued:'等待上报',sending:'正在上报',retrying:'等待重试',failed:'上报失败',succeeded:'上报成功'};return `<tr><td>${eventCellText(e.id)}</td><td>${eventCellText(e.type)}</td><td>${eventCellText(e.location)}</td><td>${tag(names[d?.state]||'待上报',d?.state==='succeeded'?'green':d?.state==='failed'?'red':'blue')}${d?.error?`<div class="subtle" style="margin-top:8px">${eventCellText(d.error)}</div>`:''}</td><td>${d?.attempts||0}</td><td>${d?.state==='failed'?`<button class="text-button" data-action="local-retry" data-id="${d.id}">重试</button>`:`<button class="text-button" data-action="report-one" data-id="${e.id}" ${d?'disabled':''}>上报</button>`}</td></tr>`;}).join('')||'<tr><td colspan="6" class="empty">暂无已审核事件</td></tr>'}</tbody></table></div>${controls}</section>`;};
- dedupPage=function(){const {rows,controls}=pagedEventRows(state.events.filter(e=>e.duplicateCount>0),12);return pageHeader('重复事件管理','')+`<div class="split"><section class="panel duplicate-panel">${panelHead("重复发现记录")}<div class="table-wrap" role="region" aria-label="重复发现记录" tabindex="0"><table class="event-queue-table"><thead><tr><th>事件编号</th><th>类型</th><th>位置</th><th>合并次数</th><th>操作</th></tr></thead><tbody>${rows.map(e=>`<tr><td>${eventCellText(e.id)}</td><td>${eventCellText(e.type)}</td><td>${eventCellText(e.location)}</td><td>${e.duplicateCount}</td><td><button class="text-button" data-action="detail" data-id="${e.id}">查看</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">暂无重复发现记录</td></tr>'}</tbody></table></div>${controls}</section><section class="panel">${panelHead('去重规则')}<form id="rule-form" class="form-body"><div class="field"><label>时间窗口（秒）</label><input type="number" name="seconds" min="10" max="86400" value="${state.rules.seconds}" required></div><div class="field"><label>距离阈值（米）</label><input type="number" name="meters" min="1" max="1000" value="${state.rules.meters}" required></div><div class="field"><label>图像相似度阈值</label><input type="number" name="similarity" min="0.5" max="1" step="0.01" value="${state.rules.similarity}" required></div><label class="check-row"><input name="enabled" type="checkbox" ${state.rules.enabled?'checked':''}>启用事件合并</label><button class="button primary">保存规则</button></form></section></div>`;};
+ uploadPage=function(){const {rows,controls}=pagedEventRows(state.events,12);return pageHeader('事件上报管理','',button('批量上报','report-all','upload','primary'))+`<section class="panel">${panelHead("上报队列")}<div class="table-wrap" role="region" aria-label="上报队列" tabindex="0"><table class="event-queue-table"><thead><tr><th>事件编号</th><th>事件类型</th><th>位置</th><th>上报状态</th><th>重试次数</th><th>操作</th></tr></thead><tbody>${rows.map(e=>{const d=state.deliveries.find(task=>task.event_id===e.id),names={queued:'等待上报',sending:'正在上报',retrying:'等待重试',failed:'上报失败',succeeded:'上报成功'};return `<tr><td>${eventCellText(e.id)}</td><td>${eventCellText(e.type)}</td><td>${eventCellText(e.location)}</td><td>${tag(names[d?.state]||'待上报',d?.state==='succeeded'?'green':d?.state==='failed'?'red':'blue')}${d?.error?`<div class="subtle" style="margin-top:8px">${eventCellText(d.error)}</div>`:''}</td><td>${d?.attempts||0}</td><td>${d?.state==='failed'?`<button class="text-button" data-action="local-retry" data-id="${d.id}">重试</button>`:`<button class="text-button" data-action="report-one" data-id="${e.id}" ${d?'disabled':''}>上报</button>`}</td></tr>`;}).join('')||'<tr><td colspan="6" class="empty">暂无已审核事件</td></tr>'}</tbody></table></div>${controls}</section>`;};
+ dedupPage=function(){const {rows,controls}=pagedEventRows(state.events,12);return pageHeader('重复事件管理','')+`<div class="split"><section class="panel duplicate-panel">${panelHead("重复发现记录")}<div class="table-wrap" role="region" aria-label="重复发现记录" tabindex="0"><table class="event-queue-table"><thead><tr><th>事件编号</th><th>类型</th><th>位置</th><th>合并次数</th><th>操作</th></tr></thead><tbody>${rows.map(e=>`<tr><td>${eventCellText(e.id)}</td><td>${eventCellText(e.type)}</td><td>${eventCellText(e.location)}</td><td>${e.duplicateCount}</td><td><button class="text-button" data-action="detail" data-id="${e.id}">查看</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">暂无重复发现记录</td></tr>'}</tbody></table></div>${controls}</section><section class="panel">${panelHead('去重规则')}<form id="rule-form" class="form-body"><div class="field"><label>时间窗口（秒）</label><input type="number" name="seconds" min="10" max="86400" value="${state.rules.seconds}" required></div><div class="field"><label>距离阈值（米）</label><input type="number" name="meters" min="1" max="1000" value="${state.rules.meters}" required></div><div class="field"><label>图像相似度阈值</label><input type="number" name="similarity" min="0.5" max="1" step="0.01" value="${state.rules.similarity}" required></div><label class="check-row"><input name="enabled" type="checkbox" ${state.rules.enabled?'checked':''}>启用事件合并</label><button class="button primary">保存规则</button></form></section></div>`;};
  settingsPage=function(){return pageHeader('系统设置','',button('账号管理','local-users','review')+`<a class="button" href="/api/backup">${icon('download')}数据备份</a>`)+`<section class="panel">${panelHead('基本设置')}<form id="settings-form" class="form-body"><div class="form-grid"><div class="field"><label>平台名称</label><input name="name" value="${esc(state.settings.name)}" required maxlength="80"></div><div class="field"><label>管理单位</label><input name="department" value="${esc(state.settings.department)}" required maxlength="80"></div></div><label class="check-row"><input type="checkbox" name="autoReport" ${state.settings.autoReport?'checked':''}>审核通过后自动上报</label><button class="button primary">保存设置</button></form></section><div class="backend-panels"><section class="panel">${panelHead('上报接口配置')}<form id="report-config-form" class="form-body"><div class="field"><label>接口地址</label><input name="url" type="url" value="${esc(state.reporting.url||'')}" placeholder="https://"></div><div class="field"><label>访问令牌</label><input name="token" type="password" autocomplete="new-password" placeholder="留空保留原令牌"></div><div class="field"><label>超时秒数</label><input name="timeout" type="number" min="2" max="60" value="${state.reporting.timeout||15}"></div><label class="check-row"><input name="enabled" type="checkbox" ${state.reporting.enabled?'checked':''}>启用事件上报</label><button class="button primary">保存上报配置</button></form></section><section class="panel">${panelHead('本地模型配置')}<form id="local-model-form" class="form-body"><div class="field"><label>上传模型</label><input name="file" type="file" accept=".pt,.onnx" class="form-file"></div><button class="button" type="submit">上传模型</button></form>${modelConfigForm()}</section></div><section class="panel" style="margin-top:18px">${panelHead('运行状态')}<div class="service-state" id="system-status"></div></section>`;};
  chartPage=function(){return pageHeader('统计分析','',button('导出统计','export-stats','download'))+workStats()+`<div class="split"><section class="panel">${panelHead('近七日事件趋势')}${trendChart()}</section><section class="panel">${panelHead('事件类型分布')}${donut()}</section></div><div class="split" style="margin-top:18px"><section class="panel">${panelHead('区域结案率')}${rankings()}</section><section class="panel">${panelHead('事件处置状态')}<div class="security-list">${['待审核','处置中','待核查','已结案','已驳回'].map(s=>`<div><span>${s}</span><b>${count(s)} 件</b></div>`).join('')}</div></section></div>`;};
  reportPage=function(){return pageHeader('运行报告','',button('下载运行日报','daily-report','download','primary'))+`<div class="report-cards">${[['事件明细报表','导出事件编号、时间、位置与处置状态。','export-all'],['操作审计记录','导出账号操作与业务流转记录。','export-audit'],['运行统计','导出事件与设备运行汇总。','export-stats']].map(([t,p,a])=>`<section class="panel report-card">${icon('report')}<h3>${t}</h3><p>${p}</p>${button('下载',a,'download')}</section>`).join('')}</div><section class="panel" style="margin-top:18px">${panelHead('操作记录',state.history_cleanup&&userHas('admin')?`<button type="button" class="button small" data-action="open-history-cleanup" data-scope="audit">清理日志</button>`:'')}<div class="table-wrap"><table><thead><tr><th>北京时间</th><th>操作人</th><th>操作内容</th><th>关联记录</th></tr></thead><tbody>${state.audit.map(a=>`<tr><td>${a.time}</td><td>${esc(a.actor)}</td><td>${esc(a.action)}</td><td>${esc(a.target)}</td></tr>`).join('')}</tbody></table></div></section>`;};
@@ -621,7 +732,7 @@ if(window.URBAN_LOCAL){
    }catch(error){toast(error.message);}
    finally{if(button.isConnected)button.disabled=false;}
  },true);
- const actions=new Set(['overview-video-section','select-video-section','select-management-section','mobile-location-open','mobile-location-enable','mobile-location-revoke','mobile-location-copy','media-receiver-open','media-receiver-refresh','media-receiver-add','media-receiver-preview','media-receiver-disconnect','media-receiver-confirm','transition','add-device','device-detail','device-toggle','local-delete-device','local-confirm-delete-device','local-live','local-history','local-recording','local-play-recording','manual-event','local-device','capture-selected','snapshot','enlarge-selected','local-enlarge','local-snapshot','refresh','report-one','report-all','toggle-ai','local-ai-settings','ai-parameters','reset-demo','confirm-reset','export-audit','daily-report','evidence-expand','local-users','local-toggle-user','add-model-mapping','remove-model-mapping','preview-storage-cleanup','confirm-storage-cleanup','preview-storage-item','storage-item-page','preview-storage-file','confirm-storage-item','local-delete-event','local-confirm-delete-event','open-history-cleanup','preview-job-cleanup','confirm-history-cleanup','local-start','local-stop','local-detect','local-stop-job','local-password','local-logout','local-retry','cloud-test','cloud-list-models']);
+ const actions=new Set(['overview-video-section','select-video-section','select-management-section','mobile-location-open','mobile-location-enable','mobile-location-revoke','mobile-location-copy','media-receiver-open','media-receiver-refresh','media-receiver-add','media-receiver-preview','media-receiver-disconnect','media-receiver-confirm','transition','add-device','device-detail','device-toggle','local-delete-device','local-confirm-delete-device','local-live','local-history','local-recording','local-play-recording','manual-event','local-device','capture-selected','snapshot','enlarge-selected','local-enlarge','local-snapshot','refresh','report-one','report-all','export-events','export-all','export-stats','toggle-ai','local-ai-settings','ai-parameters','reset-demo','confirm-reset','export-audit','daily-report','evidence-expand','local-users','local-toggle-user','add-model-mapping','remove-model-mapping','preview-storage-cleanup','confirm-storage-cleanup','preview-storage-item','storage-item-page','preview-storage-file','confirm-storage-item','local-delete-event','local-confirm-delete-event','open-history-cleanup','preview-job-cleanup','confirm-history-cleanup','local-start','local-stop','local-detect','local-stop-job','local-password','local-logout','local-retry','cloud-test','cloud-list-models']);
  document.addEventListener('click',e=>{const el=e.target.closest('[data-action]');if(!el||el.disabled||!ready||!actions.has(el.dataset.action))return;e.preventDefault();e.stopImmediatePropagation();const a=el.dataset.action,id=el.dataset.id,selected=selectedFeed()?.device;
  (async()=>{try{switch(a){
  case 'mobile-location-open':mobileLocationDialog(id);break;
@@ -708,7 +819,22 @@ if(window.URBAN_LOCAL){
  case 'local-enlarge':case 'enlarge-selected':if(!selected)throw new Error('请先选择设备');modal(selected.name,selected.stream.ready?`<video data-stream="${selected.stream.url}" style="width:100%;background:#14263a" autoplay muted controls playsinline></video>`:'<div class="local-empty">请先启动视频预览</div>',button('关闭','close'),true);for(const v of $$('video[data-stream]',$('.modal')))attachPlayer(v);break;
  case 'evidence-expand':{const row=state.events.find(x=>x.id===id);modal('现场证据',`<img src="${eventImage(row)}" style="width:100%;max-height:65vh;object-fit:contain" alt="现场证据">`,button('关闭','close'),true);break;}
  case 'report-one':await mutate(()=>api('/events/'+id+'/report',{method:'POST'}),'已加入上报队列');break;
- case 'report-all':await mutate(async()=>{for(const row of state.events.filter(e=>!['待审核','已驳回'].includes(e.status)&&!e.reported))await api('/events/'+row.id+'/report',{method:'POST'});},'已加入上报队列');break;
+ case 'report-all':await mutate(()=>api('/events/report-batch',{method:'POST'}),'已加入上报队列');break;
+ case 'export-events':case 'export-all':{
+   const link=document.createElement('a');
+   link.href='/api/events/export.csv'+(a==='export-events'?'?'+new URLSearchParams(tableEventParams()):'');
+   document.body.append(link);
+   link.click();
+   link.remove();
+   break;
+ }
+ case 'export-stats':{
+   const summary=state.eventSummary;
+   csv('城管统计_'+localDay()+'.csv',['项目','数量'],[
+     ['事件总数',summary.total],...Object.entries(summary.by_status),...Object.entries(summary.by_kind),
+   ]);
+   break;
+ }
  case 'local-retry':await mutate(()=>api('/deliveries/'+id+'/retry',{method:'POST'}),'已重新排队');break;
  case 'toggle-ai':await mutate(()=>api('/config/ai',{method:'PUT',body:{...state.ai,enabled:!state.ai.enabled}}),'识别设置已更新');break;
  case 'local-ai-settings':case 'ai-parameters':aiParameterDialog();break;
@@ -867,7 +993,7 @@ if(window.URBAN_LOCAL){
    }catch{}
    finally{locationPolling=false;}
  },5000);
- setInterval(async()=>{if(!ready||pending||$('.modal')||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;try{if(page==='video'&&videoMode==='live'){await loadJobs();await loadRecordingStatus();}else if(page==='overview'||page==='upload'||page==='devices')await refresh({onlyChanged:true});}catch{}},12000);
+ setInterval(pollWorkspace,12000);
  initialize();
 })();
 }

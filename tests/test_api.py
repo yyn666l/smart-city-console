@@ -865,3 +865,104 @@ def test_mobile_location_tokens_require_administrator(client):
     assert client.post('/api/devices/unknown/mobile-location-token').status_code == 403
     assert client.delete('/api/devices/unknown/mobile-location-token').status_code == 403
     client.post('/api/login', json={'username': 'admin', 'password': 'SecureTest!1028'})
+
+
+
+def test_event_views_beyond_bootstrap_window(client):
+    from datetime import timedelta, timezone
+
+    from openpyxl import load_workbook
+    from sqlalchemy import insert
+    from backend.store import beijing, hide
+
+    if client.get('/api/health').json()['setupRequired']:
+        assert client.post('/api/setup', json={
+            'username': 'admin', 'password': 'SecureTest!1028', 'name': '验收管理员',
+        }).status_code == 200
+    elif client.get('/api/session').status_code != 200:
+        assert client.post('/api/login', json={'username': 'admin', 'password': 'SecureTest!1028'}).status_code == 200
+    assert client.get('/api/events/summary').status_code == 200
+    baseline = client.get('/api/events/summary').json()
+    midnight = beijing().replace(hour=0, minute=0, second=0, microsecond=0)
+    old = (midnight - timedelta(days=30)).astimezone(timezone.utc).isoformat()
+    recent = (midnight + timedelta(minutes=1)).astimezone(timezone.utc).isoformat()
+    finished = (midnight + timedelta(minutes=2)).strftime('%Y-%m-%d %H:%M:%S')
+    cases = [
+        {'id': f'QA-SCALE-{i:05}', 'kind': '暴露垃圾', 'status': '待审核',
+         'district': '歙县', 'device': '', 'created_at': recent,
+         'data': {'location': '规模测试批次', 'history': [], 'confidence': 90}}
+        for i in range(5100)
+    ]
+    cases.extend([
+        {**cases[0], 'id': 'QA-SCALE-OLD-OPEN', 'created_at': old,
+         'data': {'location': '旧记录测试100%路段', 'history': [], 'confidence': 0, 'duplicateCount': 2}},
+        {**cases[0], 'id': 'QA-SCALE-OLD-CLOSED', 'created_at': old, 'status': '已结案',
+         'data': {'location': '旧记录测试其他路段', 'history': [{'time': finished}], 'confidence': 0,
+                  'latitude': 29.71, 'longitude': 118.34}},
+        {**cases[0], 'id': 'QA-SCALE-HIDDEN', 'created_at': old,
+         'data': {'location': '旧记录测试100%路段', 'history': [], 'confidence': 0}},
+    ])
+    with Session.begin() as db:
+        db.execute(insert(Case), cases)
+        hide(db, Case, 'QA-SCALE-HIDDEN')
+
+    summary = client.get('/api/events/summary').json()
+    assert summary['total'] == baseline['total'] + 5102
+    assert summary['by_status']['待审核'] == baseline['by_status'].get('待审核', 0) + 5101
+    assert summary['by_kind']['暴露垃圾'] == baseline['by_kind'].get('暴露垃圾', 0) + 5102
+    assert summary['trend'][-1]['found'] == baseline['trend'][-1]['found'] + 5100
+    assert summary['trend'][-1]['closed'] == baseline['trend'][-1]['closed'] + 1
+
+    compact = client.get('/api/bootstrap', params={'compact': True}).json()
+    assert compact['events'] == compact['deliveries'] == []
+    request = {'view': 'table', 'q': '旧记录测试100%', 'kind': '暴露垃圾', 'district': '歙县', 'size': 8}
+    results = client.get('/api/events', params=request).json()
+    assert results['total'] == 1
+    assert results['items'][0]['id'] == 'QA-SCALE-OLD-OPEN'
+    export = client.get('/api/events/export.csv', params=request)
+    assert export.status_code == 200
+    assert export.text.count('\n') == 2
+    assert 'QA-SCALE-OLD-OPEN' in export.text and old not in export.text
+    assert beijing(old).strftime('%Y-%m-%d %H:%M:%S') in export.text
+
+    focus = client.get('/api/events', params={
+        'view': 'review', 'status': '待审核', 'size': 20, 'focus': 'QA-SCALE-OLD-OPEN',
+    }).json()
+    assert focus['page'] > 250
+    assert 'QA-SCALE-OLD-OPEN' in {item['id'] for item in focus['items']}
+    first_two = [client.get('/api/events', params={
+        'view': 'review', 'status': '待审核', 'q': '规模测试批次', 'size': 20, 'page': page,
+    }).json() for page in (1, 2)]
+    first, second = ([item['id'] for item in result['items']] for result in first_two)
+    assert first[0] == 'QA-SCALE-05099' and second[0] == 'QA-SCALE-05079'
+    assert not (set(first) & set(second))
+
+    for view, record in (
+        ('dedup', 'QA-SCALE-OLD-OPEN'),
+        ('upload', 'QA-SCALE-OLD-CLOSED'),
+        ('map', 'QA-SCALE-OLD-CLOSED'),
+    ):
+        params = {'view': view, 'size': 200}
+        if view != 'map':
+            params['q'] = record
+        result = client.get('/api/events', params=params).json()
+        assert record in {item['id'] for item in result['items']}
+
+    dashboard = client.get('/api/events', params={'view': 'dashboard', 'size': 8, 'status': '已结案'}).json()
+    assert len(dashboard['items']) == 8
+    assert len(dashboard['queue']) <= 5
+    assert all(item['status'] == '已结案' for item in dashboard['queue'])
+
+    excel = client.get('/api/reports/events.xlsx')
+    assert excel.status_code == 200
+    workbook = load_workbook(io.BytesIO(excel.content), read_only=True)
+    try:
+        archived = [row for row in workbook['事件明细'].values if row[0] == 'QA-SCALE-OLD-OPEN']
+        assert len(archived) == 1 and archived[0][8] == '0'
+        status_totals = dict(list(workbook['统计汇总'].values)[1:])
+        assert sum(status_totals.values()) == summary['total']
+    finally:
+        workbook.close()
+
+    pdf = client.get('/api/reports/daily.pdf')
+    assert pdf.status_code == 200 and pdf.content.startswith(b'%PDF-')

@@ -17,7 +17,7 @@
 | 认证、权限和加密 | [backend/security.py](backend/security.py)、[backend/main.py](backend/main.py) | `/api/session`、账号管理、非管理员访问测试 |
 | Linux 部署、Windows 启停 | [deploy/](deploy/)、[scripts/](scripts/)、[Linux 部署](DEPLOY-LINUX.md) | 服务健康检查与实际浏览器 |
 
-正式入口由 FastAPI 服务 HTML，设置 `window.URBAN_LOCAL` 后加载实际 API。工作台从 `/api/bootstrap` 读取配置、设备、事件和用户权限。`dist/` 是直接维护和发布的前端目录。调整已有 JS 或 CSS 后，更新 [dist/index.html](dist/index.html) 对应的版本参数，刷新实际业务页面验证。静态演示可用于测试页面外观，带数据的操作以 FastAPI 入口验收。
+正式入口由 FastAPI 服务 HTML，设置 `window.URBAN_LOCAL` 后加载实际 API。正式前端从 `/api/bootstrap?compact=true` 读取配置、设备和用户权限。事件列表用 `/api/events` 按页面筛选与分页，统计用 `/api/events/summary` 汇总全部可见事件，CSV 用 `/api/events/export.csv` 按筛选条件流式生成。工作台定时获取摘要、近期事件及待办队列。地图展示近期有定位信息的事件，完整历史在事件检索中查询。事件排序、聚合和各队列条件在 [backend/event_queries.py](backend/event_queries.py) 维护。`dist/` 是直接维护和发布的前端目录。调整已有 JS 或 CSS 后，更新 [dist/index.html](dist/index.html) 对应的版本参数，刷新实际业务页面验证。静态演示可用于测试页面外观，带数据的操作以 FastAPI 入口验收。
 
 ## 新增采集板块
 

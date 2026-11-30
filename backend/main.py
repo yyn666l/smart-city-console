@@ -1,4 +1,5 @@
 import asyncio
+import csv
 import hashlib
 import io
 from ipaddress import ip_address, ip_network
@@ -17,7 +18,8 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager, closing, suppress
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlsplit
+from typing import Literal
+from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
@@ -26,7 +28,7 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from . import services, video, cloud, recordings, storage, storage_items, history, media_receiver, maps, device_types, mobile_location
+from . import services, video, cloud, recordings, storage, storage_items, history, media_receiver, maps, device_types, mobile_location, event_queries
 from .security import checked_url, current_user, decrypt, encrypt, password_hash, roles, same_origin, token_hash, user_dict, verify_password
 from .store import Asset, Audit, Case, DATA, DEFAULTS, DISTRICTS, Delivery, DetectionJob, Device, EventKind, LoginSession, Recording, ROOT, Session, Setting, User, asset_path, audit, beijing, begin_sqlite_write, case_dict, config, hide, init_db, now, uid, visible
 
@@ -317,12 +319,12 @@ def public_device(row):
 
 
 @app.get('/api/bootstrap')
-def bootstrap(user=READ):
+def bootstrap(compact: bool = False, user=READ):
     with Session() as db:
-        events = [case_dict(row) for row in db.scalars(select(Case).where(visible(Case)).order_by(Case.created_at.desc()).limit(5000)).all()]
+        events = [] if compact else [case_dict(row) for row in db.scalars(select(Case).where(visible(Case)).order_by(*event_queries.ORDER).limit(5000))]
         devices = [public_device(row) for row in db.scalars(select(Device).where(visible(Device)).order_by(Device.created_at.desc())).all()]
         logs = db.scalars(select(Audit).order_by(Audit.id.desc()).limit(300)).all()
-        deliveries = db.scalars(select(Delivery).where(visible(Delivery)).order_by(Delivery.created_at.desc()).limit(300)).all()
+        deliveries = [] if compact else db.scalars(select(Delivery).where(visible(Delivery)).order_by(Delivery.created_at.desc()).limit(300)).all()
         settings = config(db, 'reporting')
         settings['token'] = ''
         pref = db.get(Setting, 'preferences:' + user.id)
@@ -605,19 +607,70 @@ def create_event(body: dict, user=WRITE):
 
 
 @app.get('/api/events')
-def event_list(q: str = '', status: str = '', kind: str = '', district: str = '', page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=500), user=READ):
-    statement = select(Case).where(visible(Case))
-    if status:
-        statement = statement.where(Case.status == status)
-    if kind:
-        statement = statement.where(Case.kind == kind)
-    if district:
-        statement = statement.where(Case.district == district)
+def event_list(
+    q: str = Query('', max_length=300), status: str = '', kind: str = '', district: str = '',
+    page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=500), focus: str = '',
+    view: Literal['all', 'table', 'review', 'dedup', 'upload', 'dashboard', 'map'] = 'all', user=READ,
+):
     with Session() as db:
-        rows = [case_dict(row) for row in db.scalars(statement.order_by(Case.created_at.desc())).all()]
-        if q:
-            rows = [row for row in rows if q in json.dumps(row, ensure_ascii=False)]
-        return {'total': len(rows), 'items': rows[(page - 1) * size:page * size]}
+        return event_queries.page_of_events(
+            db, view=view, q=q, status=status, kind=kind, district=district,
+            page=page, size=size, focus=focus,
+        )
+
+
+@app.get('/api/events/summary')
+def event_summary(user=READ):
+    with Session() as db:
+        return event_queries.summary(db)
+
+
+@app.get('/api/events/export.csv')
+def export_events_csv(q: str = Query('', max_length=300), status: str = '', kind: str = '', district: str = '', user=READ):
+    from .reports import safe_cell
+
+    def stream():
+        output = io.StringIO()
+        writer = csv.writer(output)
+        yield '\ufeff'
+        writer.writerow(['事件编号', '类型', '区域', '位置', '设备', '发现时间（北京时间）',
+                         '置信度', '状态', '责任部门', '说明'])
+        yield output.getvalue()
+        statement = select(Case).where(*event_queries.filters('table', q, status, kind, district))
+        with Session() as db:
+            result = db.scalars(statement.order_by(*event_queries.ORDER).execution_options(yield_per=250))
+            for batch in result.partitions():
+                output.seek(0)
+                output.truncate()
+                for row in batch:
+                    item = case_dict(row)
+                    values = [item.get(key) for key in ('id', 'type', 'district', 'location', 'device')]
+                    values.extend([f"{item['date']} {item['time']}", f"{item.get('confidence', 0)}%",
+                                   item['status'], item.get('department'), item.get('note')])
+                    writer.writerow([safe_cell(value) for value in values])
+                yield output.getvalue()
+
+    filename = quote('城管事件_' + beijing().date().isoformat() + '.csv')
+    return StreamingResponse(stream(), media_type='text/csv', headers={
+        'Content-Disposition': f"attachment; filename*=UTF-8''{filename}",
+    })
+
+
+@app.post('/api/events/report-batch')
+def report_event_batch(user=REVIEW):
+    active_delivery = select(Delivery.id).where(
+        Delivery.event_id == Case.id, Delivery.state.in_(('succeeded', 'sending', 'queued', 'retrying')),
+    ).exists()
+    statement = select(Case.id).where(*event_queries.filters('upload'), ~active_delivery,
+                                      func.coalesce(Case.data['reported'].as_boolean(), False).is_(False))
+    with Session.begin() as db:
+        begin_sqlite_write(db)
+        identifiers = db.scalars(statement.execution_options(yield_per=200))
+        count = 0
+        for identifier in identifiers:
+            services.enqueue_delivery(db, identifier, user)
+            count += 1
+        return {'count': count}
 
 
 @app.post('/api/events/{identifier}/transition')
@@ -823,11 +876,15 @@ def clear_history(body: history.CleanupRequest, user=ADMIN):
 def report_download(filename: str, user=READ):
     from .reports import daily_pdf, events_workbook
     with Session() as db:
-        rows = db.scalars(select(Case).where(visible(Case)).order_by(Case.created_at.desc())).all()
+        statement = select(Case).where(visible(Case)).order_by(*event_queries.ORDER)
         if filename == 'events.xlsx':
+            rows = db.scalars(statement.execution_options(yield_per=250))
             data, mime = events_workbook(rows), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         elif filename == 'daily.pdf':
-            data, mime = daily_pdf(rows, config(db, 'settings')['department']), 'application/pdf'
+            summary = event_queries.summary(db)
+            begin, end = event_queries.utc_day_range()
+            today = db.scalars(statement.where(Case.created_at >= begin, Case.created_at < end)).all()
+            data, mime = daily_pdf(today, config(db, 'settings')['department'], summary), 'application/pdf'
         else:
             raise HTTPException(404, '报表不存在')
         audit(db, user, '导出报表', filename)
