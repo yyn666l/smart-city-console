@@ -101,7 +101,18 @@ body { color: var(--text); }
   font-weight: 600;
 }
 .sidebar .nav-item.active:before { display: none; }
+.sidebar .nav-selection {
+  position: absolute;
+  inset-inline-start: 4px;
+  z-index: 1;
+  width: 3px;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--theme-accent);
+  pointer-events: none;
+}
 .sidebar .nav-item .icon { color: currentColor; }
+:root[data-theme] .sidebar .nav-item.active .icon { color: var(--theme-accent); }
 .sidebar-bottom { border-color: var(--line); }
 .main { padding-inline: clamp(16px, 2.25vw, 42px); min-width: 0; }
 .page-header { align-items: flex-end; margin-bottom: clamp(18px, 2.1vw, 30px); }

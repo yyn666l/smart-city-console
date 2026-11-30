@@ -18,7 +18,34 @@ const cameraViews=[
 ];
 const mediaFor=e=>e.type==='垃圾堆放'?'waste.jpg':e.type==='占道经营'?'junction.jpg':e.type==='非机动车违停'?'street.jpg':'boulevard.jpg';
 const activeModule=()=>['video','map','devices'].includes(page)?'video':['events','review','dedup','upload','search'].includes(page)?'events':['chart','report'].includes(page)?'chart':page==='settings'?'settings':'overview';
-function workChrome(){const label=workNav.find(n=>n[0]===page)?.[1]||'系统设置';return `<header class="productbar"><a class="product-brand" href="#overview"><span class="product-logo">${icon('city')}</span><strong>智慧城管平台</strong></a><nav class="primary-nav" aria-label="业务模块">${moduleLinks.map(([id,l,i])=>`<a href="#${id}" class="${activeModule()===id?'active':''}">${icon(i)}${l}</a>`).join('')}</nav><div class="product-user"><span class="demo-badge">演示环境</span><button class="plain" data-action="notifications" aria-label="待办通知">${icon('bell')}</button><span class="avatar">管</span><span>系统管理员</span><button class="icon-button mobile-menu" data-action="menu" aria-label="展开导航" aria-controls="work-navigation" aria-expanded="false">${icon('menu')}</button></div></header><aside class="sidebar" id="work-navigation" aria-label="主导航"><div class="nav-caption">业务应用</div><nav class="nav-list">${workNav.map(([id,l,i],n)=>`${n===7?'<div class="nav-caption" style="padding:16px 13px 7px">运行管理</div>':''}<a class="nav-item ${page===id?'active':''}" href="#${id}" ${page===id?'aria-current="page"':''}>${icon(i)}<span>${l}</span>${id==='review'?`<span class="nav-count">${count('待审核')}</span>`:''}</a>`).join('')}</nav><div class="sidebar-bottom"><a href="#settings" class="nav-item ${page==='settings'?'active':''}">${icon('settings')}系统设置</a><div class="env-status"><span>智慧城管平台</span><span style="margin-left:auto;color:#a7b4c5">v2.0</span></div></div></aside><div class="workspace"><div class="topbar"><div class="breadcrumb">${icon('overview')} <a href="#overview">首页</a><span>/</span><span data-current-module>${moduleLinks.find(m=>m[0]===activeModule())[1]}</span><span>/</span><b data-current-page>${label}</b></div><div class="top-right"><time id="clock" class="clock"></time></div></div><main class="main" id="main"></main></div>`;}
+function workChrome(){const label=workNav.find(n=>n[0]===page)?.[1]||'系统设置';return `<header class="productbar"><a class="product-brand" href="#overview"><span class="product-logo">${icon('city')}</span><strong>智慧城管平台</strong></a><nav class="primary-nav" aria-label="业务模块">${moduleLinks.map(([id,l,i])=>`<a href="#${id}" class="${activeModule()===id?'active':''}">${icon(i)}${l}</a>`).join('')}</nav><div class="product-user"><span class="demo-badge">演示环境</span><button class="plain" data-action="notifications" aria-label="待办通知">${icon('bell')}</button><span class="avatar">管</span><span>系统管理员</span><button class="icon-button mobile-menu" data-action="menu" aria-label="展开导航" aria-controls="work-navigation" aria-expanded="false">${icon('menu')}</button></div></header><aside class="sidebar" id="work-navigation" aria-label="主导航"><span class="nav-selection" aria-hidden="true" hidden></span><div class="nav-caption">业务应用</div><nav class="nav-list">${workNav.map(([id,l,i],n)=>`${n===7?'<div class="nav-caption" style="padding:16px 13px 7px">运行管理</div>':''}<a class="nav-item ${page===id?'active':''}" href="#${id}" ${page===id?'aria-current="page"':''}>${icon(i)}<span>${l}</span>${id==='review'?`<span class="nav-count">${count('待审核')}</span>`:''}</a>`).join('')}</nav><div class="sidebar-bottom"><a href="#settings" class="nav-item ${page==='settings'?'active':''}">${icon('settings')}系统设置</a><div class="env-status"><span>智慧城管平台</span><span style="margin-left:auto;color:#a7b4c5">v2.0</span></div></div></aside><div class="workspace"><div class="topbar"><div class="breadcrumb">${icon('overview')} <a href="#overview">首页</a><span>/</span><span data-current-module>${moduleLinks.find(m=>m[0]===activeModule())[1]}</span><span>/</span><b data-current-page>${label}</b></div><div class="top-right"><time id="clock" class="clock"></time></div></div><main class="main" id="main"></main></div>`;}
+const reduceWorkMotion=matchMedia('(prefers-reduced-motion: reduce)');
+function positionNavSelection(sidebar, animate=false){
+  const indicator=sidebar.querySelector('.nav-selection');
+  const link=sidebar.querySelector('.nav-item[aria-current="page"]');
+  const list=sidebar.querySelector('.nav-list');
+  const row=link?.getBoundingClientRect();
+  const viewport=link&&list.contains(link)?list.getBoundingClientRect():sidebar.getBoundingClientRect();
+  const center=row ? row.top+row.height/2 : 0;
+  const visible=row&&center-10>=viewport.top&&center+10<=viewport.bottom;
+  const previousCenter=indicator.hidden?null:indicator.getBoundingClientRect().top+10;
+  indicator.hidden=!visible;
+  const target=visible?center-sidebar.getBoundingClientRect().top:null;
+  const top=visible?String(target-10)+'px':'';
+
+  if(animate&&indicator.dataset.page===page&&indicator.style.top===top)return;
+  for(const animation of indicator.getAnimations())animation.cancel();
+  indicator.style.top=top;
+  indicator.dataset.page=page;
+  if(animate&&visible&&previousCenter!==null&&Math.abs(previousCenter-center)>1&&!reduceWorkMotion.matches){
+    indicator.animate([{transform:'translateY('+String(previousCenter-center)+'px)'},{transform:'translateY(0)'}],
+      {duration:220,easing:'cubic-bezier(.22,.68,.25,1)'});
+  }
+}
+window.addEventListener('resize',()=>{
+  const sidebar=$('#work-navigation');
+  if(sidebar)positionNavSelection(sidebar);
+});
 function updateWorkNavigation(){
   const module=moduleLinks.find(item=>item[0]===activeModule());
   $('[data-current-module]').textContent=module[1];
@@ -30,14 +57,30 @@ function updateWorkNavigation(){
     if(active)link.setAttribute('aria-current','page');
     else link.removeAttribute('aria-current');
   }
-  const pending=$('.sidebar .nav-count');
+  const sidebar=$('#work-navigation');
+  const pending=sidebar.querySelector('.nav-count');
   if(pending)pending.textContent=count('待审核');
+  positionNavSelection(sidebar,true);
+}
+function animateWorkPage(main, header){
+  if(reduceWorkMotion.matches||main.firstElementChild!==header)return;
+  const easing='cubic-bezier(.22,.68,.25,1)';
+  header.animate([{opacity:.84,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],
+    {duration:160,easing});
+  for(const body of main.children){
+    if(body===header||body.matches('.page-footer'))continue;
+    body.animate([{opacity:.84},{opacity:1}],{duration:180,easing});
+  }
 }
 function render(view=page){
   const screens={overview:workOverview,video:workVideo,map:mapPage,events:eventsPage,review:workReview,search:eventsPage,devices:devicesPage,dedup:dedupPage,upload:uploadPage,chart:chartPage,report:reportPage,settings:settingsPage};
-  if(!$('.productbar'))$('#app').innerHTML=workChrome();
+  if(!$('.productbar')){
+    $('#app').innerHTML=workChrome();
+    const sidebar=$('#work-navigation');
+    sidebar.querySelector('.nav-list').addEventListener('scroll',()=>positionNavSelection(sidebar),{passive:true});
+  }
   const main=$('#main');
-  const switching=main.dataset.view!==view;
+  const switching=main.dataset.view!==undefined&&main.dataset.view!==view;
   main.dataset.view=view;
   main.dataset.page=page;
   updateWorkNavigation();
@@ -45,11 +88,8 @@ function render(view=page){
   updateClock();
   recolorCharts();
   restoreReviewDepartment();
-  if(switching&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-    for(const animation of main.getAnimations())animation.cancel();
-    main.animate([{opacity:.55,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],
-      {duration:240,easing:'cubic-bezier(.22,.68,.25,1)'});
-  }
+  const header=main.firstElementChild;
+  if(switching&&header)queueMicrotask(()=>animateWorkPage(main,header));
 }
 function restoreReviewDepartment(){const saved=reviewDrafts.get(reviewSelected)?.department;if(page==='review'&&saved&&$('#dispatch-dept'))$('#dispatch-dept').value=saved;}
 function recolorCharts(){for(const el of $$('.trend-chart path[stroke="#43cbbb"]'))el.setAttribute('stroke','#4088ed');for(const el of $$('.trend-chart path[stroke="#598eea"]'))el.setAttribute('stroke','#62bca4');for(const el of $$('.donut circle[stroke="#233449"]'))el.setAttribute('stroke','#eef2f8');}
