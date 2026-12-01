@@ -344,37 +344,40 @@ body { color: var(--text); }
 :root[data-theme][data-custom-accent] .primary-nav a.active::after { background: var(--theme-accent); }
 :root[data-theme][data-custom-accent] .theme-choice.selected { border-color: var(--theme-accent); }
 
-.theme-palette {
-  display: grid;
-  gap: 13px;
-  padding: 16px 18px;
-  border-top: 1px solid var(--line);
+.theme-palette { border-top: 1px solid var(--line); }
+.theme-palette > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
 }
-.theme-palette h3 { margin: 0; font-size: 14px; font-weight: 650; }
-.theme-swatches, .palette-controls, .palette-actions {
+.theme-palette > summary::-webkit-details-marker { display: none; }
+.theme-palette > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  color: var(--muted);
+  transform: rotate(-45deg);
+}
+.theme-palette[open] > summary::after { transform: rotate(45deg); }
+:root[data-theme] .theme-palette > summary:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: -3px;
+}
+.palette-body { display: grid; gap: 12px; padding: 0 18px 16px; }
+.palette-controls, .palette-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.theme-swatch {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--panel);
-}
-.theme-swatch span {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: var(--swatch-color);
-  forced-color-adjust: none;
-}
-.theme-swatch[aria-pressed="true"] { border: 2px solid var(--text); padding: 3px; }
 .palette-controls { gap: 10px 14px; }
 .palette-controls label { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
 .palette-color input { width: 36px; height: 32px; padding: 3px; cursor: pointer; }

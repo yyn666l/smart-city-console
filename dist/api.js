@@ -414,28 +414,23 @@ if(window.URBAN_LOCAL){
  const cloudProviders={openai:{label:'OpenAI',base:'https://api.openai.com/v1',model:'',placeholder:'https://api.openai.com/v1'},siliconflow:{label:'硅基流动',base:'https://api.siliconflow.cn/v1',model:'',placeholder:'https://api.siliconflow.cn/v1'},aliyun:{label:'阿里云百炼',base:'',model:'qwen3-vl-plus',placeholder:'https://工作空间ID.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'},zhipu:{label:'智谱 BigModel',base:'https://open.bigmodel.cn/api/paas/v4',model:'glm-4.6v',placeholder:'https://open.bigmodel.cn/api/paas/v4'},custom:{label:'自定义兼容接口',base:'',model:'',placeholder:'https://your-api.example/v1'}};
  function themeControl(){return `<label class="theme-control"><span>主题</span><select data-theme-select aria-label="更换主题">${UrbanTheme.choices.map(([id,label])=>`<option value="${id}" ${UrbanTheme.current===id?'selected':''}>${label}</option>`).join('')}</select></label>`;}
  function themePanel(){return `<section class="panel theme-panel" style="margin:0 0 18px">${panelHead('外观主题')}<div class="theme-options">${UrbanTheme.choices.map(([id,label])=>`<button type="button" class="theme-choice ${UrbanTheme.current===id?'selected':''}" data-theme-choice="${id}" aria-pressed="${UrbanTheme.current===id}"><span class="theme-preview ${id}"></span><strong>${label}</strong></button>`).join('')}</div>${palettePanel()}<label class="appearance-glass"><span>液态玻璃</span><input type="checkbox" role="switch" data-liquid-glass-switch ${UrbanTheme.liquidGlass?'checked':''}><span class="glass-track" aria-hidden="true"></span></label></section>`;}
- const accentSwatches=[
-   ['海蓝','#2879eb'],['青绿','#00877e'],['翡翠','#228653'],['靛紫','#7853d6'],
-   ['玫红','#c73572'],['琥珀','#bc710f'],['石墨','#687080']
- ];
  function palettePanel(){
    const color=accentDraft??UrbanTheme.accent;
    const picker=color||UrbanTheme.defaultAccent;
-   return `<div class="theme-palette">
-     <h3>主题调色盘</h3>
-     <div class="theme-swatches" role="group" aria-label="预设颜色">
-       ${accentSwatches.map(([label,value])=>`<button type="button" class="theme-swatch" data-accent-swatch="${value}" style="--swatch-color:${value}" aria-label="${label}" title="${label}" aria-pressed="${value===color}"><span></span></button>`).join('')}
-     </div>
-     <div class="palette-controls">
-       <label class="palette-color"><input type="color" value="${picker}" data-accent-picker>自定义颜色</label>
-       <label class="palette-hex">HEX <input type="text" value="${color}" placeholder="${UrbanTheme.defaultAccent}" maxlength="7" autocomplete="off" spellcheck="false" data-accent-hex aria-describedby="palette-status"></label>
-       <div class="palette-actions">
-         <button type="button" class="button" data-accent-reset>恢复默认</button>
-         <button type="button" class="button primary" data-accent-save>保存配色</button>
+   return `<details class="theme-palette">
+     <summary>主题调色盘</summary>
+     <div class="palette-body">
+       <div class="palette-controls">
+         <label class="palette-color"><input type="color" value="${picker}" data-accent-picker>自定义颜色</label>
+         <label class="palette-hex">HEX <input type="text" value="${color}" placeholder="${UrbanTheme.defaultAccent}" maxlength="7" autocomplete="off" spellcheck="false" data-accent-hex aria-describedby="palette-status"></label>
+         <div class="palette-actions">
+           <button type="button" class="button" data-accent-reset>恢复默认</button>
+           <button type="button" class="button primary" data-accent-save>保存配色</button>
+         </div>
        </div>
+       <p class="palette-status" id="palette-status" role="status"></p>
      </div>
-     <p class="palette-status" id="palette-status" role="status"></p>
-   </div>`;
+   </details>`;
  }
  function syncPalette(){
    const picker=$('[data-accent-picker]');
@@ -448,10 +443,6 @@ if(window.URBAN_LOCAL){
    if(picker.value!==pickerColor)picker.value=pickerColor;
    hex.placeholder=UrbanTheme.defaultAccent;
    picker.disabled=hex.disabled=savingAccent;
-   for(const swatch of $$('[data-accent-swatch]')){
-     swatch.setAttribute('aria-pressed',String(swatch.dataset.accentSwatch===value));
-     swatch.disabled=savingAccent;
-   }
    $('[data-accent-reset]').disabled=savingAccent||(!value&&!invalid);
    $('[data-accent-save]').disabled=savingAccent||!dirty||invalid;
    $('#palette-status').textContent=invalid?'请输入六位 HEX 颜色，例如 #2879eb。':savingAccent?'正在保存…':dirty?'预览中，保存后应用到账户。':'';
@@ -516,10 +507,10 @@ if(window.URBAN_LOCAL){
    }
  });
  document.addEventListener('click',event=>{
-   const control=event.target.closest('[data-accent-swatch],[data-accent-reset],[data-accent-save]');
+   const control=event.target.closest('[data-accent-reset],[data-accent-save]');
    if(!ready||!control||control.disabled)return;
    if(control.hasAttribute('data-accent-save'))saveAccent();
-   else stageAccent(control.dataset.accentSwatch||'');
+   else stageAccent('');
  },true);
  document.addEventListener('change',event=>{
    if(ready&&event.target.matches('[data-liquid-glass-switch]'))chooseLiquidGlass(event.target.checked);
