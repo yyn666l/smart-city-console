@@ -331,3 +331,56 @@ body { color: var(--text); }
   white-space: normal;
 }
 .duplicate-panel { min-width: 0; }
+
+/* Account accent palette. */
+:root[data-theme][data-custom-accent] .button.primary,
+:root[data-theme][data-custom-accent] .button.primary:not(:disabled):hover {
+  background-color: var(--theme-accent);
+  border-color: var(--theme-accent);
+  color: var(--palette-on-accent);
+  filter: none;
+}
+:root[data-theme][data-custom-accent] .button.primary:not(:disabled):hover { text-decoration: underline; }
+:root[data-theme][data-custom-accent] .primary-nav a.active::after { background: var(--theme-accent); }
+:root[data-theme][data-custom-accent] .theme-choice.selected { border-color: var(--theme-accent); }
+
+.theme-palette {
+  display: grid;
+  gap: 13px;
+  padding: 16px 18px;
+  border-top: 1px solid var(--line);
+}
+.theme-palette h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.theme-swatches, .palette-controls, .palette-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.theme-swatch {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--panel);
+}
+.theme-swatch span {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--swatch-color);
+  forced-color-adjust: none;
+}
+.theme-swatch[aria-pressed="true"] { border: 2px solid var(--text); padding: 3px; }
+.palette-controls { gap: 10px 14px; }
+.palette-controls label { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+.palette-color input { width: 36px; height: 32px; padding: 3px; cursor: pointer; }
+.palette-hex input { width: 98px; min-height: 32px; padding: 4px 8px; font-family: ui-monospace, Consolas, monospace; }
+.palette-hex input[aria-invalid="true"] { border-color: var(--interface-danger); }
+.palette-controls .palette-actions { margin-inline-start: auto; }
+.palette-status { margin: 0; color: var(--muted); font-size: 12px; }
+.palette-status:empty { display: none; }
+.theme-palette :is(button,input):disabled { cursor: default; }

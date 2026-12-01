@@ -296,6 +296,14 @@ def test_themes_are_saved_per_account(client):
         assert viewer.get('/api/preferences').json()['theme'] == 'light'
         assert viewer.put('/api/preferences', json={'theme': 'teal'}).status_code == 200
         assert viewer.get('/api/preferences').json() == {'theme': 'teal', 'liquidGlass': False}
+        assert viewer.put('/api/preferences', json={'accentColor': '#A51C71'}).json()['accentColor'] == '#a51c71'
+        assert viewer.put('/api/preferences', json={'theme': 'dark'}).json()['accentColor'] == '#a51c71'
+        assert viewer.get('/api/bootstrap?compact=true').json()['preferences']['accentColor'] == '#a51c71'
+        for invalid in ('', '#eee', 'red', 12, True, {}):
+            assert viewer.put('/api/preferences', json={'accentColor': invalid}).status_code == 422
+        assert 'accentColor' not in client.get('/api/preferences').json()
+        assert viewer.put('/api/preferences', json={'accentColor': None}).json() == {'theme': 'dark', 'liquidGlass': False}
+        assert viewer.put('/api/preferences', json={'theme': 'teal'}).status_code == 200
     assert client.put('/api/preferences', json={'theme': 'light'}).json() == {'theme': 'light', 'liquidGlass': True}
     assert client.put('/api/preferences', json={'theme': 'dark', 'liquidGlass': False}).json() == {'theme': 'dark', 'liquidGlass': False}
     assert client.get('/api/preferences').json()['theme'] == 'dark'

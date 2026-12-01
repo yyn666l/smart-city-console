@@ -5,7 +5,7 @@ if(window.URBAN_LOCAL){
 (()=>{
  let ready=false, actor=null, pending=false, players=[], disposeMap=null;
  let videoMode='live',vehicleFilter='',videoSection='',managementSection='';
- let savingLiquidGlass=false;
+ let savingLiquidGlass=false, savingAccent=false, accentDraft=null, accentRevision=0;
  let storagePolicy,cleanupPreview,historyPreview,storageItemPreview;
  const playback={device:'',day:'',time:'',clips:[],request:0};
  const oldRender=render, oldSettings=settingsPage, renderResourceTree=resourceTreeContent, renderDeviceList=deviceList;
@@ -33,6 +33,7 @@ if(window.URBAN_LOCAL){
    selectedCamera=cameraViews[activeCameraIndex]?.id||'';
  }
  async function refresh(){
+   const accentAtRequest=accentRevision;
    const [data,summary]=await Promise.all([api('/bootstrap?compact=true'),api('/events/summary')]);
    viewRead++;
    loadedView='';
@@ -48,11 +49,15 @@ if(window.URBAN_LOCAL){
    const theme=data.preferences?.theme||'light';
    if(UrbanTheme.current!==theme)UrbanTheme.apply(theme);
    if(!savingLiquidGlass)UrbanTheme.setLiquidGlass(data.preferences?.liquidGlass);
+   if(!savingAccent&&accentRevision===accentAtRequest){
+     UrbanTheme.setAccent(data.preferences?.accentColor);
+     if(accentDraft!==null)UrbanTheme.previewAccent(accentDraft);
+   }
    syncCameras();
    await render();
  }
  async function mutate(operation,message){if(pending)return;pending=true;try{await operation();closeDialog();await refresh();if(message)toast(message);}catch(error){toast(error.message);}finally{pending=false;}}
- function showAccess(setup){UrbanTheme.setLiquidGlass(false);loader.hidden=false;clearPlayers();$('#app').innerHTML='';loader.className='login-shell';loader.innerHTML=`<section class="login-card"><h1>智慧城管平台</h1><p>${setup?'创建系统管理员账号':'城市智能感知与事件处置'}</p><form id="access-form"><div class="field"><label for="access-username">账号</label><input id="access-username" name="username" autocomplete="username" minlength="3" maxlength="60" required value="${setup?'admin':''}"></div>${setup?'<div class="field"><label for="access-name">管理员名称</label><input id="access-name" name="name" value="系统管理员" maxlength="80" required></div>':''}<div class="field"><label for="access-password">密码</label><input id="access-password" name="password" type="password" minlength="${setup?10:1}" maxlength="128" autocomplete="${setup?'new-password':'current-password'}" required></div>${setup?'<div class="field"><label for="access-confirm">确认密码</label><input id="access-confirm" name="confirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></div>':''}<div class="login-error" role="alert" id="access-error"></div><button class="button primary" type="submit">${setup?'初始化并进入系统':'登录系统'}</button></form></section>`;$('#access-form').addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(e.target),button=$('button',e.target);if(setup&&fd.get('password')!==fd.get('confirm')){$('#access-error').textContent='两次密码输入不一致';return;}button.disabled=true;try{await api(setup?'/setup':'/login',{method:'POST',body:{username:fd.get('username'),password:fd.get('password'),name:fd.get('name')}});await refresh();loader.hidden=true;}catch(err){$('#access-error').textContent=err.message;}finally{button.disabled=false;}});$('#access-username').focus();}
+ function showAccess(setup){accentDraft=null;UrbanTheme.setAccent(null);UrbanTheme.setLiquidGlass(false);loader.hidden=false;clearPlayers();$('#app').innerHTML='';loader.className='login-shell';loader.innerHTML=`<section class="login-card"><h1>智慧城管平台</h1><p>${setup?'创建系统管理员账号':'城市智能感知与事件处置'}</p><form id="access-form"><div class="field"><label for="access-username">账号</label><input id="access-username" name="username" autocomplete="username" minlength="3" maxlength="60" required value="${setup?'admin':''}"></div>${setup?'<div class="field"><label for="access-name">管理员名称</label><input id="access-name" name="name" value="系统管理员" maxlength="80" required></div>':''}<div class="field"><label for="access-password">密码</label><input id="access-password" name="password" type="password" minlength="${setup?10:1}" maxlength="128" autocomplete="${setup?'new-password':'current-password'}" required></div>${setup?'<div class="field"><label for="access-confirm">确认密码</label><input id="access-confirm" name="confirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" required></div>':''}<div class="login-error" role="alert" id="access-error"></div><button class="button primary" type="submit">${setup?'初始化并进入系统':'登录系统'}</button></form></section>`;$('#access-form').addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(e.target),button=$('button',e.target);if(setup&&fd.get('password')!==fd.get('confirm')){$('#access-error').textContent='两次密码输入不一致';return;}button.disabled=true;try{await api(setup?'/setup':'/login',{method:'POST',body:{username:fd.get('username'),password:fd.get('password'),name:fd.get('name')}});await refresh();loader.hidden=true;}catch(err){$('#access-error').textContent=err.message;}finally{button.disabled=false;}});$('#access-username').focus();}
 
  function tableEventParams(){
    return {q:query,kind:typeFilter,status:statusFilter,district:districtFilter};
@@ -76,6 +81,10 @@ if(window.URBAN_LOCAL){
  let loadedView='', viewRead=0, searchTimer, polling=false;
  function draw(){
    if(!ready)return;
+   if(page!=='settings'&&accentDraft!==null){
+     accentDraft=null;
+     UrbanTheme.previewAccent(UrbanTheme.accent);
+   }
    clearPlayers();
    oldRender(page==='video'?'video:'+videoMode:page);
    decorate();
@@ -404,7 +413,77 @@ if(window.URBAN_LOCAL){
 
  const cloudProviders={openai:{label:'OpenAI',base:'https://api.openai.com/v1',model:'',placeholder:'https://api.openai.com/v1'},siliconflow:{label:'硅基流动',base:'https://api.siliconflow.cn/v1',model:'',placeholder:'https://api.siliconflow.cn/v1'},aliyun:{label:'阿里云百炼',base:'',model:'qwen3-vl-plus',placeholder:'https://工作空间ID.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'},zhipu:{label:'智谱 BigModel',base:'https://open.bigmodel.cn/api/paas/v4',model:'glm-4.6v',placeholder:'https://open.bigmodel.cn/api/paas/v4'},custom:{label:'自定义兼容接口',base:'',model:'',placeholder:'https://your-api.example/v1'}};
  function themeControl(){return `<label class="theme-control"><span>主题</span><select data-theme-select aria-label="更换主题">${UrbanTheme.choices.map(([id,label])=>`<option value="${id}" ${UrbanTheme.current===id?'selected':''}>${label}</option>`).join('')}</select></label>`;}
- function themePanel(){return `<section class="panel theme-panel" style="margin:0 0 18px">${panelHead('外观主题')}<div class="theme-options">${UrbanTheme.choices.map(([id,label])=>`<button type="button" class="theme-choice ${UrbanTheme.current===id?'selected':''}" data-theme-choice="${id}" aria-pressed="${UrbanTheme.current===id}"><span class="theme-preview ${id}"></span><strong>${label}</strong></button>`).join('')}</div><label class="appearance-glass"><span>液态玻璃</span><input type="checkbox" role="switch" data-liquid-glass-switch ${UrbanTheme.liquidGlass?'checked':''}><span class="glass-track" aria-hidden="true"></span></label></section>`;}
+ function themePanel(){return `<section class="panel theme-panel" style="margin:0 0 18px">${panelHead('外观主题')}<div class="theme-options">${UrbanTheme.choices.map(([id,label])=>`<button type="button" class="theme-choice ${UrbanTheme.current===id?'selected':''}" data-theme-choice="${id}" aria-pressed="${UrbanTheme.current===id}"><span class="theme-preview ${id}"></span><strong>${label}</strong></button>`).join('')}</div>${palettePanel()}<label class="appearance-glass"><span>液态玻璃</span><input type="checkbox" role="switch" data-liquid-glass-switch ${UrbanTheme.liquidGlass?'checked':''}><span class="glass-track" aria-hidden="true"></span></label></section>`;}
+ const accentSwatches=[
+   ['海蓝','#2879eb'],['青绿','#00877e'],['翡翠','#228653'],['靛紫','#7853d6'],
+   ['玫红','#c73572'],['琥珀','#bc710f'],['石墨','#687080']
+ ];
+ function palettePanel(){
+   const color=accentDraft??UrbanTheme.accent;
+   const picker=color||UrbanTheme.defaultAccent;
+   return `<div class="theme-palette">
+     <h3>主题调色盘</h3>
+     <div class="theme-swatches" role="group" aria-label="预设颜色">
+       ${accentSwatches.map(([label,value])=>`<button type="button" class="theme-swatch" data-accent-swatch="${value}" style="--swatch-color:${value}" aria-label="${label}" title="${label}" aria-pressed="${value===color}"><span></span></button>`).join('')}
+     </div>
+     <div class="palette-controls">
+       <label class="palette-color"><input type="color" value="${picker}" data-accent-picker>自定义颜色</label>
+       <label class="palette-hex">HEX <input type="text" value="${color}" placeholder="${UrbanTheme.defaultAccent}" maxlength="7" autocomplete="off" spellcheck="false" data-accent-hex aria-describedby="palette-status"></label>
+       <div class="palette-actions">
+         <button type="button" class="button" data-accent-reset>恢复默认</button>
+         <button type="button" class="button primary" data-accent-save>保存配色</button>
+       </div>
+     </div>
+     <p class="palette-status" id="palette-status" role="status"></p>
+   </div>`;
+ }
+ function syncPalette(){
+   const picker=$('[data-accent-picker]');
+   if(!picker)return;
+   const hex=$('[data-accent-hex]');
+   const value=accentDraft??UrbanTheme.accent;
+   const dirty=value!==UrbanTheme.accent;
+   const invalid=hex.getAttribute('aria-invalid')==='true';
+   const pickerColor=value||UrbanTheme.defaultAccent;
+   if(picker.value!==pickerColor)picker.value=pickerColor;
+   hex.placeholder=UrbanTheme.defaultAccent;
+   picker.disabled=hex.disabled=savingAccent;
+   for(const swatch of $$('[data-accent-swatch]')){
+     swatch.setAttribute('aria-pressed',String(swatch.dataset.accentSwatch===value));
+     swatch.disabled=savingAccent;
+   }
+   $('[data-accent-reset]').disabled=savingAccent||(!value&&!invalid);
+   $('[data-accent-save]').disabled=savingAccent||!dirty||invalid;
+   $('#palette-status').textContent=invalid?'请输入六位 HEX 颜色，例如 #2879eb。':savingAccent?'正在保存…':dirty?'预览中，保存后应用到账户。':'';
+ }
+ function stageAccent(color,{keepText=false}={}){
+   const hex=$('[data-accent-hex]');
+   if(!hex||savingAccent)return;
+   accentDraft=color===UrbanTheme.accent?null:color;
+   if(!keepText)hex.value=color;
+   hex.removeAttribute('aria-invalid');
+   UrbanTheme.previewAccent(color);
+   syncPalette();
+ }
+ async function saveAccent(){
+   if(savingAccent||accentDraft===null)return;
+   const account=actor.id;
+   accentRevision++;
+   savingAccent=true;
+   syncPalette();
+   try{
+     const result=await api('/preferences',{method:'PUT',body:{accentColor:accentDraft||null}});
+     if(!ready||actor.id!==account)return;
+     state.preferences={...state.preferences,accentColor:result.accentColor};
+     accentDraft=null;
+     UrbanTheme.setAccent(result.accentColor);
+     const hex=$('[data-accent-hex]');
+     if(hex)hex.value=UrbanTheme.accent;
+     toast('主题配色已保存');
+   }catch(error){
+     if(ready&&actor.id===account)toast(error.message);
+   }finally{accentRevision++;savingAccent=false;syncPalette();}
+ }
  function cloudPanel(){const c=state.cloud_ai||{},provider=cloudProviders[c.provider]?c.provider:'custom',preset=cloudProviders[provider];return `<section class="panel cloud-model-panel" style="margin-bottom:18px">${panelHead('云端视觉模型',tag(c.enabled?'已启用':'未启用',c.enabled?'green':'gray'))}<form id="cloud-model-form" class="form-body"><div class="form-grid"><div class="field"><label for="cloud-provider">服务提供方</label><select id="cloud-provider" name="provider">${Object.entries(cloudProviders).map(([id,p])=>`<option value="${id}" ${provider===id?'selected':''}>${p.label}</option>`).join('')}</select></div><div class="field"><label for="cloud-format">接口格式</label><input id="cloud-format" value="OpenAI（Chat Completions）" readonly></div><div class="field"><label for="cloud-base-url">API 地址</label><input id="cloud-base-url" name="base_url" type="url" maxlength="2000" value="${esc(c.base_url??preset.base)}" placeholder="${esc(preset.placeholder)}"></div><div class="field"><label for="cloud-key">API 密钥</label><input id="cloud-key" name="api_key" type="password" maxlength="4000" autocomplete="new-password" placeholder="${c.has_key?'已保存，留空保留原密钥':'填写 API 密钥'}"><span class="cloud-key-state">${c.has_key?'密钥已加密保存':'尚未配置密钥'}</span></div><div class="field"><label for="cloud-model-name">视觉模型名称</label><input id="cloud-model-name" name="model" list="cloud-model-options" maxlength="160" value="${esc(c.model||'')}" placeholder="填写支持图片输入的模型 ID"><datalist id="cloud-model-options"></datalist></div><div class="field"><label for="cloud-sample-interval">采样间隔（秒）</label><input id="cloud-sample-interval" name="sample_interval" type="number" min="5" max="3600" value="${c.sample_interval||15}" required></div><div class="field"><label for="cloud-timeout">请求超时（秒）</label><input id="cloud-timeout" name="timeout" type="number" min="5" max="120" value="${c.timeout||45}" required></div><div class="field"><label for="cloud-max-tokens">最大输出 Token</label><input id="cloud-max-tokens" name="max_tokens" type="number" min="128" max="4096" value="${c.max_tokens||1200}" required></div></div><label class="check-row"><input type="checkbox" name="clear_key">清除已保存的密钥</label><label class="check-row"><input type="checkbox" name="enabled" ${c.enabled?'checked':''}>启用云端识别</label><label class="check-row cloud-consent"><input type="checkbox" name="allow_images" ${c.allow_images?'checked':''}>允许将所选点位的抓拍图片发送到此模型服务</label><div class="cloud-actions"><button class="button primary" type="submit">保存云端配置</button><button class="button" type="button" data-action="cloud-list-models">获取模型列表</button><button class="button" type="button" data-action="cloud-test">测试视觉连接</button></div><div class="cloud-test-status" id="cloud-test-status" role="status" aria-live="polite"></div></form></section>`;}
  function installOptions(){const heading=$('.page-header');if(!heading)return;heading.insertAdjacentHTML('afterend',themePanel()+(userHas('admin')?`<section class="panel" style="margin-bottom:18px">${panelHead('识别引擎')}<form class="engine-row" id="engine-form"><label for="model-engine">当前引擎</label><div class="model-engine-switch"><select name="engine" id="model-engine"><option value="local" ${state.ai.engine!=='cloud'?'selected':''}>本地模型</option><option value="cloud" ${state.ai.engine==='cloud'?'selected':''}>云端视觉模型</option></select><button class="button primary" type="submit">保存引擎选择</button></div></form></section>${cloudPanel()}`:''));}
  function readCloudForm(){const form=$('#cloud-model-form');if(!form)throw new Error('请先打开云端模型设置');const fd=new FormData(form);return {provider:fd.get('provider'),base_url:fd.get('base_url'),api_key:fd.get('api_key'),model:fd.get('model'),timeout:Number(fd.get('timeout')),sample_interval:Number(fd.get('sample_interval')),max_tokens:Number(fd.get('max_tokens')),enabled:fd.has('enabled'),allow_images:fd.has('allow_images'),clear_key:fd.has('clear_key')};}
@@ -424,6 +503,24 @@ if(window.URBAN_LOCAL){
      toast(error.message);
    }finally{savingLiquidGlass=false;}
  }
+ window.addEventListener('urban-theme-change',()=>syncPalette());
+ document.addEventListener('input',event=>{
+   if(!ready||savingAccent)return;
+   const input=event.target;
+   if(input.matches('[data-accent-picker]'))stageAccent(input.value);
+   if(input.matches('[data-accent-hex]')){
+     const text=input.value.trim();
+     const value=UrbanTheme.validAccent(text.startsWith('#')?text:'#'+text);
+     if(text&&!value){input.setAttribute('aria-invalid','true');syncPalette();return;}
+     stageAccent(value,{keepText:true});
+   }
+ });
+ document.addEventListener('click',event=>{
+   const control=event.target.closest('[data-accent-swatch],[data-accent-reset],[data-accent-save]');
+   if(!ready||!control||control.disabled)return;
+   if(control.hasAttribute('data-accent-save'))saveAccent();
+   else stageAccent(control.dataset.accentSwatch||'');
+ },true);
  document.addEventListener('change',event=>{
    if(ready&&event.target.matches('[data-liquid-glass-switch]'))chooseLiquidGlass(event.target.checked);
  });
@@ -464,7 +561,8 @@ if(window.URBAN_LOCAL){
        `<section id="storage-settings" class="panel storage-settings" hidden></section>`);
      loadSettingsExtras();
    }if(page==='settings'&&!userHas('admin'))for(const el of $$('input,textarea,select,form button,[href="/api/backup"]')){if('disabled' in el)el.disabled=true;else el.removeAttribute('href');}
-   if(page==='settings')installOptions();UrbanTheme.sync();if(page==='video'){if(videoMode==='history')loadPlayback($('#recording-search')).catch(error=>toast(error.message));else loadJobs();}if(page==='map')initSpatialMap();if(page==='report')$('.header-actions').innerHTML='<a class="button primary" href="/api/reports/daily.pdf">导出日报 PDF</a><a class="button" href="/api/reports/events.xlsx">导出事件 Excel</a>';
+   if(page==='settings'){installOptions();syncPalette();}
+   UrbanTheme.sync();if(page==='video'){if(videoMode==='history')loadPlayback($('#recording-search')).catch(error=>toast(error.message));else loadJobs();}if(page==='map')initSpatialMap();if(page==='report')$('.header-actions').innerHTML='<a class="button primary" href="/api/reports/daily.pdf">导出日报 PDF</a><a class="button" href="/api/reports/events.xlsx">导出事件 Excel</a>';
  }
  function attachPlayer(el){const url=localURL(el.dataset.stream),play=()=>{el.muted=true;el.play().catch(()=>{});};el.muted=true;el.preload='auto';el.addEventListener('canplay',play,{once:true});if(window.Hls?.isSupported()){const hls=new Hls({maxBufferLength:8,liveSyncDurationCount:2});hls.on(Hls.Events.MANIFEST_PARSED,play);hls.loadSource(url);hls.attachMedia(el);players.push(hls);}else if(el.canPlayType('application/vnd.apple.mpegurl')){el.src=url;play();}}
  function initSpatialMap(){

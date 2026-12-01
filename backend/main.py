@@ -207,7 +207,11 @@ def whoami(user=READ):
 
 
 def public_preferences(data):
-    return {'theme': data.get('theme', 'light'), 'liquidGlass': data.get('liquidGlass') is True}
+    preferences = {'theme': data.get('theme', 'light'), 'liquidGlass': data.get('liquidGlass') is True}
+    accent = data.get('accentColor')
+    if isinstance(accent, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', accent):
+        preferences['accentColor'] = accent.lower()
+    return preferences
 
 
 @app.get('/api/preferences')
@@ -229,6 +233,11 @@ def save_preferences(body: dict, user=READ):
         if type(body['liquidGlass']) is not bool:
             raise HTTPException(422, '液态玻璃开关必须为布尔值')
         changes['liquidGlass'] = body['liquidGlass']
+    if 'accentColor' in body:
+        accent = body['accentColor']
+        if accent is not None and (not isinstance(accent, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', accent)):
+            raise HTTPException(422, '主题强调色必须为六位 HEX 颜色')
+        changes['accentColor'] = accent.lower() if accent else None
     if not changes:
         raise HTTPException(422, '请提供需要修改的外观设置')
     with Session.begin() as db:
